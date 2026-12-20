@@ -250,7 +250,7 @@
     look.x = 0;
     look.y = 0;
     if (keys.KeyQ) lookX -= 8;
-    if (keys.KeyE) lookX += 8;
+    if (keys.KeyC) lookX += 8;
     if (pad) {
       lookX += pad.lookX * 14;
       lookY += pad.lookY * 10;

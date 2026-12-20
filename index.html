@@ -14,7 +14,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/game.css">
 </head>
 <body>
@@ -23,67 +23,93 @@
 
   <section id="menu" class="overlay">
     <div class="panel">
-      <p class="kicker">Nočná hliadka · v1</p>
-      <h1>Dobro <span>vs.</span> Zlo</h1>
-      <p class="lead">Vyber si stranu a vstúp do nočnej metropoly. Centrum, prístav, elektráreň, park aj stanica čakajú na tvoje rozhodnutie.</p>
+      <div class="menu-top">
+        <p class="kicker" data-i18n="kicker">Nočná hliadka · v1</p>
+        <div class="lang-switch" role="group" data-i18n-aria="langAria" aria-label="Jazyk">
+          <button class="lang-btn is-on" type="button" data-lang="sk">SK</button>
+          <span>|</span>
+          <button class="lang-btn" type="button" data-lang="en">EN</button>
+        </div>
+      </div>
+      <h1><span data-i18n="dobro">Dobro</span> <span class="vs">vs.</span> <span data-i18n="zlo">Zlo</span></h1>
+      <p class="lead" data-i18n="lead">Vyber si stranu a vstúp do nočnej metropoly. Centrum, prístav, elektráreň, park aj stanica sú blízko seba.</p>
       <div class="picks">
         <button class="pick dobro" id="pick-dobro" type="button">
-          <strong>Dobro</strong>
-          <em>Strážcovia</em>
-          <p>Hliadkuj, zneškodňuj sabotáže, zachytávaj zločincov a zabezpeč mestské zóny.</p>
+          <strong data-i18n="dobro">Dobro</strong>
+          <em data-i18n="dobroSquad">Strážcovia</em>
+          <p data-i18n="dobroBlurb">Hliadkuj, zneškodňuj sabotáže, zachytávaj zločincov a zabezpeč mestské zóny.</p>
         </button>
         <button class="pick zlo" id="pick-zlo" type="button">
-          <strong>Zlo</strong>
-          <em>Syndikát</em>
-          <p>Vylúp trezory, rozmiestni majáky chaosu a unikni pred dolapením.</p>
+          <strong data-i18n="zlo">Zlo</strong>
+          <em data-i18n="zloSquad">Syndikát</em>
+          <p data-i18n="zloBlurb">Vylúp trezory, rozmiestni majáky chaosu a unikni pred dolapením.</p>
         </button>
       </div>
       <div class="meta">
-        <span>Kolo trvá 4 minúty · sólo proti AI</span>
-        <span>Mobil · klávesnica · gamepad</span>
+        <span data-i18n="metaRound">Kolo trvá 4 minúty · sólo proti AI</span>
+        <span data-i18n="metaInput">Mobil · klávesnica · gamepad</span>
       </div>
     </div>
   </section>
 
   <div id="hud" class="hud is-hidden">
     <div class="topbar">
-      <div class="scorebox">Dobro <b class="d" id="score-dobro">0</b> · Zlo <b class="z" id="score-zlo">0</b></div>
+      <div class="scorebox"><span data-i18n="scoreDobro">Dobro</span> <b class="d" id="score-dobro">0</b> · <span data-i18n="scoreZlo">Zlo</span> <b class="z" id="score-zlo">0</b></div>
       <div class="timerbox" id="timer">4:00</div>
+      <div class="lang-switch hud-lang" role="group" data-i18n-aria="langAria" aria-label="Jazyk">
+        <button class="lang-btn is-on" type="button" data-lang="sk">SK</button>
+        <span>|</span>
+        <button class="lang-btn" type="button" data-lang="en">EN</button>
+      </div>
     </div>
+    <div class="objective" id="objective">Choď k lúču</div>
     <div class="districtbox" id="district">Centrum</div>
-    <div class="hint" id="hint">WASD pohyb · myš/Q/E kamera · E/Space akcia · Shift šprint · F skok · R gadget</div>
-    <button class="mute" id="mute" type="button">Zvuk zap.</button>
+    <div class="hint" id="hint">WASD pohyb · myš/Q kamera · E/Space akcia · Shift šprint · F skok · R gadget</div>
+    <button class="mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
     <div class="feed" id="feed"></div>
     <div class="stamina"><i id="stamina"></i></div>
     <div class="abilitybar">
-      <div class="ability"><small>ŠPRINT</small><b id="cd-dash">Shift</b></div>
-      <div class="ability"><small>SKOK</small><b id="cd-jump">F</b></div>
+      <div class="ability"><small data-i18n="dash">ŠPRINT</small><b id="cd-dash">Shift</b></div>
+      <div class="ability"><small data-i18n="jump">SKOK</small><b id="cd-jump">F</b></div>
       <div class="ability"><small id="gadget-name">GADGET</small><b id="cd-gadget">R</b></div>
+    </div>
+  </div>
+
+  <div id="tips" class="tips is-hidden">
+    <div class="tips-card">
+      <strong data-i18n="tipTitle">Ako hrať</strong>
+      <ul>
+        <li data-i18n="tip1">Choď k vysokému svetelnému lúču — tam je tvoja aktuálna misia.</li>
+        <li data-i18n="tip2">Šípka a banner hore ukazujú smer a čo máš urobiť.</li>
+        <li data-i18n="tip3">V zóne drž Akciu. Šprint, skok a gadget sú na tlačidlách alebo klávesoch.</li>
+      </ul>
+      <button id="tip-dismiss" type="button" data-i18n="tipDismiss">Rozumiem</button>
     </div>
   </div>
 
   <div id="touch">
     <div id="stick"><div id="stick-knob"></div></div>
-    <button class="tbtn" id="btn-action" type="button">AKCIA</button>
-    <button class="tbtn" id="btn-dash" type="button">ŠPRINT</button>
-    <button class="tbtn" id="btn-jump" type="button">SKOK</button>
-    <button class="tbtn" id="btn-gadget" type="button">GADGET</button>
+    <button class="tbtn" id="btn-action" type="button" data-i18n="action">AKCIA</button>
+    <button class="tbtn" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
+    <button class="tbtn" id="btn-jump" type="button" data-i18n="jump">SKOK</button>
+    <button class="tbtn" id="btn-gadget" type="button" data-i18n="gadget">GADGET</button>
   </div>
 
   <section id="results" class="overlay is-hidden">
     <div class="panel">
-      <p class="kicker">Koniec kola</p>
+      <p class="kicker" data-i18n="resultsKicker">Koniec kola</p>
       <h1 id="result-title">Mesto stíchlo</h1>
       <p class="lead" id="result-body"></p>
       <button class="pick dobro" id="again" type="button">
-        <strong>Nová noc</strong>
-        <em>Späť na výber strany</em>
-        <p>Ďalšie kolo začína okamžite po voľbe.</p>
+        <strong data-i18n="again">Nová noc</strong>
+        <em data-i18n="againSub">Späť na výber strany</em>
+        <p data-i18n="againHint">Ďalšie kolo začína okamžite po voľbe.</p>
       </button>
     </div>
   </section>
 
   <script src="js/state.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/city.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/input.js"></script>
