@@ -148,7 +148,20 @@
       roof: roofFor(lm.kind, lm.district),
       windows: makeWindows(lm, lm.kind === "tower" ? 0.85 : 0.55),
       neon: lm.kind === "tower" || lm.kind === "hall",
+      height: heightFor(lm.kind, lm.district, 1),
     });
+  }
+
+  function heightFor(kind, district, t) {
+    if (kind === "tower") return 240;
+    if (kind === "plant") return 62;
+    if (kind === "police" || kind === "hospital" || kind === "hall") return 54;
+    if (kind === "warehouse") return 26 + t * 14;
+    if (kind === "factory") return 34 + t * 22;
+    if (district === "centrum") return 78 + t * 120;
+    if (district === "pristav") return 24 + t * 16;
+    if (district === "priemysel") return 30 + t * 24;
+    return 32 + t * 38;
   }
 
   function roofFor(kind, district) {
@@ -253,6 +266,7 @@
             windows: makeWindows(rect, district === "centrum" ? 0.62 : 0.38),
             neon: district === "centrum" && rng() < 0.35,
             alley: alley,
+            height: heightFor(kind, district, rng()),
           });
         }
         y += h + gap + rng() * 10;
@@ -462,6 +476,54 @@
     return false;
   }
 
+  function supportHeight(city, x, y) {
+    let h = 0;
+    const near = nearbyBuildings(city, x, y, 8);
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+        h = Math.max(h, b.height || 0);
+      }
+    }
+    if (onBridge(city, x, y)) h = Math.max(h, 6);
+    return h;
+  }
+
+  function blocked3(city, x, y, r, feet) {
+    if (x < r + 8 || y < r + 8 || x > WORLD.w - r - 8 || y > WORLD.h - r - 8) return true;
+    if (inWater(city, x, y) && feet < 8) return true;
+    const near = nearbyBuildings(city, x, y, r + 4);
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i];
+      if (feet + 4 < (b.height || 0) && circleHitsRect(x, y, r, b)) return true;
+    }
+    for (let i = 0; i < city.props.length; i++) {
+      const p = city.props[i];
+      if (p.type === "container" && feet < 16 && circleHitsRect(x, y, r, p)) return true;
+      if (p.type === "tank" && feet < 22 && Math.hypot(x - p.x, y - p.y) < r + p.r) return true;
+      if (p.type === "fountain" && feet < 10 && Math.hypot(x - p.x, y - p.y) < r + p.r - 4) return true;
+      if (p.type === "statue" && feet < 16 && Math.hypot(x - p.x, y - p.y) < r + p.r - 2) return true;
+    }
+    return false;
+  }
+
+  function resolveMove3(city, actor, nx, ny) {
+    const r = actor.radius;
+    const feet = actor.z || 0;
+    if (!blocked3(city, nx, ny, r, feet)) {
+      actor.x = nx;
+      actor.y = ny;
+      return;
+    }
+    if (!blocked3(city, nx, actor.y, r, feet)) {
+      actor.x = nx;
+      return;
+    }
+    if (!blocked3(city, actor.x, ny, r, feet)) {
+      actor.y = ny;
+    }
+  }
+
   function resolveMove(city, actor, nx, ny) {
     const r = actor.radius;
     if (!blocked(city, nx, ny, r)) {
@@ -500,7 +562,10 @@
 
   DVZ.generateCity = generateCity;
   DVZ.blocked = blocked;
+  DVZ.blocked3 = blocked3;
+  DVZ.supportHeight = supportHeight;
   DVZ.resolveMove = resolveMove;
+  DVZ.resolveMove3 = resolveMove3;
   DVZ.findOpenSpot = findOpenSpot;
   DVZ.randomRoadPoint = randomRoadPoint;
   DVZ.inWater = inWater;

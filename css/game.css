@@ -36,6 +36,19 @@ html, body {
   background: #05070d;
 }
 
+#minimap {
+  display: none;
+  position: fixed;
+  top: 14px;
+  right: 14px;
+  width: 168px;
+  height: 126px;
+  z-index: 4;
+  border: 1px solid rgba(244, 210, 122, 0.35);
+  background: rgba(6, 10, 16, 0.82);
+  pointer-events: auto;
+}
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -161,6 +174,7 @@ h1 span { color: var(--crimson); }
   font-family: Cinzel, serif;
   font-size: 28px;
   letter-spacing: 0.08em;
+  margin-right: 180px;
 }
 
 .districtbox {
@@ -314,5 +328,8 @@ h1 span { color: var(--crimson); }
   .districtbox { top: calc(70px + var(--safe-t)); }
   .mute { top: calc(104px + var(--safe-t)); }
   .stamina { display: none; }
+  .timerbox { margin-right: 0; }
+  .topbar { flex-direction: column; align-items: flex-start; }
+  #minimap { width: 120px; height: 90px; top: 12px; }
   h1 { font-size: 42px; }
 }

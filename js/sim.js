@@ -78,6 +78,9 @@
     const player = getPlayer(state);
     state.camera.x = player.x;
     state.camera.y = player.y;
+    state.camera.yaw = player.angle || 0;
+    state.camera.pitch = 0.42;
+    state.camera.lookHold = 0;
     spawnObjective(state, "vault");
     spawnObjective(state, "beacon");
     spawnObjective(state, "zone");
@@ -147,7 +150,7 @@
     updateActors(state, input, dt);
     updateObjectives(state, dt);
     updateFx(state, dt);
-    updateCamera(state, dt);
+    updateCamera(state, input, dt);
 
     if (state.roundLeft <= 0) endRound(state);
   }
@@ -160,11 +163,24 @@
     DVZ.pushFeed(state, "Kolo skončilo.", "info");
   }
 
-  function updateCamera(state, dt) {
+  function updateCamera(state, input, dt) {
     const p = getPlayer(state);
-    const k = 1 - Math.pow(0.001, dt);
-    state.camera.x += (p.x - state.camera.x) * Math.min(1, 8 * dt + k * 0.15);
-    state.camera.y += (p.y - state.camera.y) * Math.min(1, 8 * dt + k * 0.15);
+    state.camera.x += (p.x - state.camera.x) * Math.min(1, 8 * dt);
+    state.camera.y += (p.y - state.camera.y) * Math.min(1, 8 * dt);
+    if (input.looking) {
+      state.camera.yaw += input.lookX * 0.0055;
+      state.camera.pitch = DVZ.clamp(state.camera.pitch + input.lookY * 0.004, 0.16, 0.92);
+      state.camera.lookHold = 1.4;
+    } else {
+      state.camera.lookHold = Math.max(0, state.camera.lookHold - dt);
+      const moving = Math.hypot(input.moveX, input.moveY) > 0.12;
+      if (moving && state.camera.lookHold <= 0) {
+        let diff = p.angle - state.camera.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        state.camera.yaw += diff * Math.min(1, 3.2 * dt);
+      }
+    }
   }
 
   function updateActors(state, input, dt) {
@@ -194,13 +210,18 @@
       let wantAction = false;
 
       if (a.isPlayer) {
-        mx = input.moveX;
-        my = input.moveY;
+        const yaw = state.camera.yaw;
+        const fx = Math.sin(yaw);
+        const fy = Math.cos(yaw);
+        const rx = Math.cos(yaw);
+        const ry = -Math.sin(yaw);
+        mx = input.moveX * rx + (-input.moveY) * fx;
+        my = input.moveX * ry + (-input.moveY) * fy;
         wantDash = input.dashPressed;
         wantJump = input.jumpPressed;
         wantGadget = input.gadgetPressed;
         wantAction = input.action;
-        if (input.pointer.down && !input.usingTouch) wantAction = true;
+        if (input.pointer.down && !input.pointer.drag && !input.usingTouch) wantAction = true;
       } else {
         const ai = think(state, a, dt);
         mx = ai.mx;
@@ -224,9 +245,11 @@
         if (a.isPlayer) DVZ.AudioFX.dash(state.muted);
         burst(state, a.x, a.y, a.team === "dobro" ? "#5ce1ff" : "#ff4d6d", 8);
       }
-      if (wantJump && a.jumpCd <= 0) {
-        a.jumpT = 0.32;
-        a.jumpCd = 3.4;
+      if (wantJump && a.jumpCd <= 0 && a.grounded) {
+        a.jumpT = 0.42;
+        a.jumpCd = 2.8;
+        a.vz = a.isPlayer ? 118 : 86;
+        a.grounded = false;
         if (a.isPlayer) DVZ.AudioFX.jump(state.muted);
         burst(state, a.x, a.y, "#f4d27a", 6);
       }
@@ -255,7 +278,19 @@
       }
       a.vx = vx;
       a.vy = vy;
-      DVZ.resolveMove(state.city, a, a.x + vx * dt, a.y + vy * dt);
+      if (a.isPlayer) DVZ.resolveMove3(state.city, a, a.x + vx * dt, a.y + vy * dt);
+      else DVZ.resolveMove(state.city, a, a.x + vx * dt, a.y + vy * dt);
+
+      a.vz -= 260 * dt;
+      a.z += a.vz * dt;
+      const support = a.isPlayer ? DVZ.supportHeight(state.city, a.x, a.y) : 0;
+      if (a.z <= support) {
+        a.z = support;
+        a.vz = 0;
+        a.grounded = true;
+      } else {
+        a.grounded = false;
+      }
 
       handleAction(state, a, wantAction, dt);
       handleCapture(state, a, wantAction, dt);
@@ -268,6 +303,9 @@
     const spot = DVZ.findOpenSpot(state.city, p.x, p.y);
     a.x = spot.x;
     a.y = spot.y;
+    a.z = 0;
+    a.vz = 0;
+    a.grounded = true;
     a.captured = false;
     a.capture = 0;
     a.hp = 100;
@@ -599,6 +637,9 @@
     state.attract.y = 1200 + Math.sin(state.attract.t * 0.05) * 820;
     state.camera.x += (state.attract.x - state.camera.x) * Math.min(1, 1.6 * dt);
     state.camera.y += (state.attract.y - state.camera.y) * Math.min(1, 1.6 * dt);
+    state.camera.yaw = state.attract.t * 0.08;
+    state.camera.pitch = 0.72;
+    state.camera.dist = 460;
     state.time += dt;
   }
 

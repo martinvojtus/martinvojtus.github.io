@@ -1,14 +1,20 @@
 /* Boot, HUD, menus, and the main loop. */
+import * as THREE from "../vendor/three.module.js";
+
+window.THREE = THREE;
+
 (function (global) {
   "use strict";
 
   const DVZ = global.DVZ;
   const canvas = document.getElementById("game");
-  const ctx = canvas.getContext("2d", { alpha: false });
   const state = DVZ.createState();
   state.city = DVZ.generateCity(0x51f15e);
-    state.camera.x = 1760;
+  state.camera.x = 1760;
   state.camera.y = 620;
+  state.camera.yaw = 0.2;
+  state.camera.pitch = 0.72;
+  state.camera.dist = 460;
 
   const ui = {
     menu: document.getElementById("menu"),
@@ -45,6 +51,7 @@
     ui.menu.classList.toggle("is-hidden", phase !== "menu");
     ui.hud.classList.toggle("is-hidden", phase !== "play");
     ui.results.classList.toggle("is-hidden", phase !== "results");
+    if (phase === "play") state.camera.dist = 118;
     showTouch();
   }
 
@@ -78,9 +85,9 @@
       return '<div class="feed-item tone-' + f.tone + '">' + f.text + "</div>";
     }).join("");
 
-    let hint = "WASD pohyb · E/Space akcia · Shift šprint · F skok · R gadget";
-    if (DVZ.Input.state.usingTouch) hint = "Ľavý joystick · pravé tlačidlá: Akcia, Šprint, Skok, Gadget";
-    if (DVZ.Input.state.usingGamepad) hint = "Páčka pohyb · A akcia · B šprint · Y skok · X gadget";
+    let hint = "WASD pohyb · myš/Q/E kamera · E/Space akcia · Shift šprint · F skok · R gadget";
+    if (DVZ.Input.state.usingTouch) hint = "Ľavý joystick · pravá strana kamera · Akcia, Šprint, Skok, Gadget";
+    if (DVZ.Input.state.usingGamepad) hint = "Ľavá páčka pohyb · pravá kamera · A akcia · B šprint · Y skok · X gadget";
     const near = nearestObjective(p);
     if (near) hint = near.name + " · " + near.district + " · drž Akciu";
     ui.hint.textContent = hint;
@@ -125,12 +132,12 @@
       if (input.pausePressed) setPhase("menu");
     }
 
-    if (input.pointer.down && state.phase === "play") {
+    if (input.pointer.down && !input.pointer.drag && state.phase === "play") {
       const hit = DVZ.Render.minimapHit(state, input.pointer.x, input.pointer.y);
       if (hit) state.ping = { x: hit.x, y: hit.y, t: 2.4 };
     }
 
-    DVZ.Render.draw(ctx, canvas, state);
+    DVZ.Render.draw(canvas, state);
     updateHud();
     showTouch();
     requestAnimationFrame(frame);
@@ -144,7 +151,6 @@
       state.muted = !state.muted;
       this.textContent = state.muted ? "Zvuk vyp." : "Zvuk zap.";
     });
-    window.addEventListener("resize", function () { DVZ.Render.draw(ctx, canvas, state); });
     document.addEventListener("visibilitychange", function () {
       last = performance.now();
     });

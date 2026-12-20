@@ -18,7 +18,8 @@
   <link rel="stylesheet" href="css/game.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Nočná mapa mesta"></canvas>
+  <canvas id="game" aria-label="Nočná 3D metropola"></canvas>
+  <canvas id="minimap" width="168" height="126" aria-label="Radar mesta"></canvas>
 
   <section id="menu" class="overlay">
     <div class="panel">
@@ -50,7 +51,7 @@
       <div class="timerbox" id="timer">4:00</div>
     </div>
     <div class="districtbox" id="district">Centrum</div>
-    <div class="hint" id="hint">WASD pohyb · E/Space akcia · Shift šprint · F skok · R gadget</div>
+    <div class="hint" id="hint">WASD pohyb · myš/Q/E kamera · E/Space akcia · Shift šprint · F skok · R gadget</div>
     <button class="mute" id="mute" type="button">Zvuk zap.</button>
     <div class="feed" id="feed"></div>
     <div class="stamina"><i id="stamina"></i></div>
@@ -88,6 +89,6 @@
   <script src="js/input.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/render.js"></script>
-  <script src="js/main.js"></script>
+  <script type="module" src="js/main.js"></script>
 </body>
 </html>

@@ -1,599 +1,540 @@
-/* Low-GPU canvas renderer: baked-feel city, lights, actors, minimap. */
+/* Lightweight Three.js night city, third-person camera, and 2D radar. */
 (function (global) {
   "use strict";
 
   const DVZ = global.DVZ;
   const WORLD = DVZ.WORLD;
 
-  const glowCache = {};
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let cityRoot = null;
+  let actorRoot = null;
+  let fxRoot = null;
+  let beaconRoot = null;
+  let builtSeed = null;
+  let actorMeshes = {};
+  let beaconMeshes = {};
+  let searchNodes = [];
+  let lampGlow = [];
+  let minimap = null;
+  let miniCtx = null;
+  const clock = { t: 0 };
 
-  function glowSprite(kind) {
-    if (glowCache[kind]) return glowCache[kind];
+  function ensure(canvas) {
+    if (renderer) return;
+    const THREE = global.THREE;
+    renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: false,
+      alpha: false,
+      powerPreference: "low-power",
+    });
+    renderer.setClearColor(0x05070d, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x070b14, 0.00072);
+    scene.background = new THREE.Color(0x05070d);
+    camera = new THREE.PerspectiveCamera(62, 1, 1, 5200);
+    scene.add(new THREE.HemisphereLight(0x6f88b8, 0x1a120c, 0.55));
+    scene.add(new THREE.AmbientLight(0x243044, 0.55));
+    const moon = new THREE.DirectionalLight(0x9bb6d8, 0.35);
+    moon.position.set(-200, 400, 120);
+    scene.add(moon);
+    cityRoot = new THREE.Group();
+    actorRoot = new THREE.Group();
+    fxRoot = new THREE.Group();
+    beaconRoot = new THREE.Group();
+    scene.add(cityRoot);
+    scene.add(actorRoot);
+    scene.add(fxRoot);
+    scene.add(beaconRoot);
+    minimap = document.getElementById("minimap");
+    miniCtx = minimap.getContext("2d");
+  }
+
+  function resize(canvas) {
+    const w = canvas.clientWidth || window.innerWidth;
+    const h = canvas.clientHeight || window.innerHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+  }
+
+  function makeWindowTexture(base, warm) {
+    const THREE = global.THREE;
     const c = document.createElement("canvas");
-    c.width = 96;
-    c.height = 96;
+    c.width = 64;
+    c.height = 128;
     const g = c.getContext("2d");
-    const grd = g.createRadialGradient(48, 48, 2, 48, 48, 46);
-    if (kind === "neon") {
-      grd.addColorStop(0, "rgba(92,225,255,0.42)");
-      grd.addColorStop(1, "rgba(92,225,255,0)");
-    } else {
-      grd.addColorStop(0, "rgba(255,186,92,0.46)");
-      grd.addColorStop(1, "rgba(255,186,92,0)");
+    g.fillStyle = base;
+    g.fillRect(0, 0, 64, 128);
+    for (let y = 8; y < 120; y += 16) {
+      for (let x = 6; x < 56; x += 14) {
+        const lit = Math.random() > 0.34;
+        if (!lit) g.fillStyle = "#0b121c";
+        else if (Math.random() < 0.14) g.fillStyle = Math.random() < 0.5 ? "#ff4fd8" : "#5ce1ff";
+        else g.fillStyle = warm ? "#ffc46e" : "#9fd4ff";
+        g.fillRect(x, y, 8, 9);
+      }
     }
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 96, 96);
-    glowCache[kind] = c;
-    return c;
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.magFilter = THREE.NearestFilter;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
-  function viewSize(canvas) {
-    return { w: canvas.clientWidth, h: canvas.clientHeight };
+  function facadeMaterial(color, warm, neon) {
+    const THREE = global.THREE;
+    const tex = makeWindowTexture(color, warm);
+    tex.repeat.set(1, 1);
+    return new THREE.MeshLambertMaterial({
+      color: 0xffffff,
+      map: tex,
+      emissive: neon ? 0x331428 : 0x22180c,
+      emissiveMap: tex,
+      emissiveIntensity: neon ? 0.85 : 0.55,
+    });
   }
 
-  function camOrigin(state, view) {
-    return {
-      x: DVZ.clamp(state.camera.x - view.w * 0.5, 0, Math.max(0, WORLD.w - view.w)),
-      y: DVZ.clamp(state.camera.y - view.h * 0.5, 0, Math.max(0, WORLD.h - view.h)),
-    };
-  }
+  function buildCity(city) {
+    const THREE = global.THREE;
+    while (cityRoot.children.length) cityRoot.remove(cityRoot.children[0]);
+    searchNodes = [];
+    lampGlow = [];
 
-  function visible(cam, view, x, y, pad) {
-    const p = pad || 80;
-    return x > cam.x - p && y > cam.y - p && x < cam.x + view.w + p && y < cam.y + view.h + p;
-  }
-
-  function draw(ctx, canvas, state) {
-    const view = viewSize(canvas);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (canvas.width !== Math.floor(view.w * dpr) || canvas.height !== Math.floor(view.h * dpr)) {
-      canvas.width = Math.floor(view.w * dpr);
-      canvas.height = Math.floor(view.h * dpr);
-    }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, view.w, view.h);
-
-    const city = state.city;
-    if (!city) return;
-    const cam = camOrigin(state, view);
-
-    ctx.save();
-    ctx.translate(-cam.x, -cam.y);
-    drawGround(ctx, city, cam, view, state.time);
-    drawWater(ctx, city, cam, view, state.time);
-    drawRoads(ctx, city, cam, view);
-    drawBridges(ctx, city, cam, view, state.time);
-    drawParks(ctx, city);
-    drawPlazas(ctx, city);
-    drawProps(ctx, city, cam, view, state.time);
-    drawBuildings(ctx, city, cam, view, state.time);
-    drawStreetlights(ctx, city, cam, view, state.time);
-    drawCars(ctx, city, cam, view, state.time);
-    drawSearchlights(ctx, city, state.time);
-    drawObjectives(ctx, state, cam, view);
-    drawFx(ctx, state);
-    drawActors(ctx, state);
-    if (state.ping) drawPing(ctx, state.ping);
-    ctx.restore();
-
-    drawVignette(ctx, view);
-    drawRain(ctx, view, state.time);
-    if (state.phase === "play") drawMinimap(ctx, view, state, cam);
-    drawOffscreenMarkers(ctx, view, state, cam);
-  }
-
-  function drawGround(ctx, city, cam, view, time) {
-    ctx.fillStyle = "#070b12";
-    ctx.fillRect(cam.x, cam.y, view.w, view.h);
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD.w, WORLD.h),
+      new THREE.MeshLambertMaterial({ color: 0x141b28 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(WORLD.w * 0.5, 0, WORLD.h * 0.5);
+    cityRoot.add(ground);
 
     DVZ.DISTRICTS.forEach(function (d) {
-      if (!visible(cam, view, d.x + d.w * 0.5, d.y + d.h * 0.5, 400)) return;
-      ctx.fillStyle = d.tint;
-      ctx.globalAlpha = 0.42;
-      ctx.fillRect(d.x, d.y, d.w, d.h);
-      ctx.globalAlpha = 1;
+      const tint = new THREE.Mesh(
+        new THREE.PlaneGeometry(d.w, d.h),
+        new THREE.MeshLambertMaterial({ color: new THREE.Color(d.tint), transparent: true, opacity: 0.55 })
+      );
+      tint.rotation.x = -Math.PI / 2;
+      tint.position.set(d.x + d.w * 0.5, 0.4, d.y + d.h * 0.5);
+      cityRoot.add(tint);
     });
 
-    ctx.fillStyle = "rgba(255,255,255,0.015)";
-    const step = 48;
-    const x0 = Math.floor(cam.x / step) * step;
-    const y0 = Math.floor(cam.y / step) * step;
-    for (let x = x0; x < cam.x + view.w; x += step) {
-      for (let y = y0; y < cam.y + view.h; y += step) {
-        if (((x + y) / step) % 2 === 0) ctx.fillRect(x, y, 2, 2);
-      }
-    }
-  }
-
-  function drawWater(ctx, city, cam, view, time) {
     city.waters.forEach(function (w) {
-      if (!visible(cam, view, w.x + w.w * 0.5, w.y + w.h * 0.5, 200)) return;
-      const g = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.h);
-      g.addColorStop(0, "#082030");
-      g.addColorStop(0.5, "#0d3348");
-      g.addColorStop(1, "#0a2838");
-      ctx.fillStyle = g;
-      ctx.fillRect(w.x, w.y, w.w, w.h);
-      ctx.strokeStyle = "rgba(90,170,210,0.12)";
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 7; i++) {
-        const yy = w.y + 18 + i * (w.h / 8) + Math.sin(time * 0.8 + i) * 3;
-        ctx.beginPath();
-        ctx.moveTo(Math.max(w.x, cam.x - 20), yy);
-        for (let x = Math.max(w.x, cam.x - 20); x < Math.min(w.x + w.w, cam.x + view.w + 20); x += 28) {
-          ctx.lineTo(x, yy + Math.sin(time * 1.4 + x * 0.02 + i) * 2.2);
-        }
-        ctx.stroke();
-      }
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(w.w, w.h),
+        new THREE.MeshLambertMaterial({ color: 0x0c3348, emissive: 0x062030, emissiveIntensity: 0.4 })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(w.x + w.w * 0.5, 0.6, w.y + w.h * 0.5);
+      cityRoot.add(water);
     });
-  }
 
-  function drawRoads(ctx, city, cam, view) {
     city.roads.forEach(function (r) {
-      if (!visible(cam, view, r.x + r.w * 0.5, r.y + r.h * 0.5, 60)) return;
-      ctx.fillStyle = "#2a3140";
-      ctx.fillRect(r.x - 8, r.y - 8, r.w + 16, r.h + 16);
-      ctx.fillStyle = "#171e2b";
-      ctx.fillRect(r.x, r.y, r.w, r.h);
-      ctx.fillStyle = "#222b3b";
-      if (r.axis === "v") ctx.fillRect(r.x + 6, r.y, r.w - 12, r.h);
-      else ctx.fillRect(r.x, r.y + 6, r.w, r.h - 12);
-      ctx.strokeStyle = "rgba(244, 210, 122, 0.18)";
-      ctx.setLineDash([16, 18]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (r.axis === "v") {
-        ctx.moveTo(r.x + r.w * 0.5, r.y);
-        ctx.lineTo(r.x + r.w * 0.5, r.y + r.h);
-      } else {
-        ctx.moveTo(r.x, r.y + r.h * 0.5);
-        ctx.lineTo(r.x + r.w, r.y + r.h * 0.5);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
+      const road = new THREE.Mesh(
+        new THREE.BoxGeometry(r.w, 1.2, r.h),
+        new THREE.MeshLambertMaterial({ color: 0x2a3344 })
+      );
+      road.position.set(r.x + r.w * 0.5, 0.7, r.y + r.h * 0.5);
+      cityRoot.add(road);
     });
-  }
 
-  function drawBridges(ctx, city, cam, view, time) {
     city.bridges.forEach(function (b) {
-      if (!visible(cam, view, b.x + b.w * 0.5, b.y + b.h * 0.5, 40)) return;
-      ctx.fillStyle = "#2a3140";
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.fillStyle = "#1a2130";
-      ctx.fillRect(b.x + 8, b.y, b.w - 16, b.h);
-      ctx.strokeStyle = "rgba(92, 225, 255, 0.35)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
-      ctx.fillStyle = "rgba(92,225,255," + (0.18 + Math.sin(time * 2) * 0.05) + ")";
-      ctx.fillRect(b.x + 4, b.y + 10, 4, b.h - 20);
-      ctx.fillRect(b.x + b.w - 8, b.y + 10, 4, b.h - 20);
+      const deck = new THREE.Mesh(
+        new THREE.BoxGeometry(b.w, 6, b.h),
+        new THREE.MeshLambertMaterial({ color: 0x2a3344, emissive: 0x123044, emissiveIntensity: 0.25 })
+      );
+      deck.position.set(b.x + b.w * 0.5, 3, b.y + b.h * 0.5);
+      cityRoot.add(deck);
     });
-  }
 
-  function drawParks(ctx, city) {
     city.parks.forEach(function (p) {
-      ctx.fillStyle = "#0d1c14";
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.fillStyle = "#13281b";
-      ctx.fillRect(p.x + 16, p.y + 16, p.w - 32, p.h - 32);
+      const park = new THREE.Mesh(
+        new THREE.PlaneGeometry(p.w, p.h),
+        new THREE.MeshLambertMaterial({ color: 0x12301c })
+      );
+      park.rotation.x = -Math.PI / 2;
+      park.position.set(p.x + p.w * 0.5, 0.8, p.y + p.h * 0.5);
+      cityRoot.add(park);
     });
-  }
 
-  function drawPlazas(ctx, city) {
     city.plazas.forEach(function (p) {
-      ctx.fillStyle = "#1a2030";
-      ctx.fillRect(p.x, p.y, p.w, p.h);
-      ctx.strokeStyle = "rgba(244,210,122,0.12)";
-      ctx.lineWidth = 1;
-      for (let x = p.x; x < p.x + p.w; x += 36) {
-        ctx.beginPath();
-        ctx.moveTo(x, p.y);
-        ctx.lineTo(x, p.y + p.h);
-        ctx.stroke();
-      }
-      for (let y = p.y; y < p.y + p.h; y += 36) {
-        ctx.beginPath();
-        ctx.moveTo(p.x, y);
-        ctx.lineTo(p.x + p.w, y);
-        ctx.stroke();
-      }
+      const plaza = new THREE.Mesh(
+        new THREE.PlaneGeometry(p.w, p.h),
+        new THREE.MeshLambertMaterial({ color: 0x222838 })
+      );
+      plaza.rotation.x = -Math.PI / 2;
+      plaza.position.set(p.x + p.w * 0.5, 0.8, p.y + p.h * 0.5);
+      cityRoot.add(plaza);
     });
-  }
 
-  function drawProps(ctx, city, cam, view, time) {
-    city.props.forEach(function (p) {
-      if (!visible(cam, view, p.x, p.y, 50)) return;
-      if (p.type === "tree") {
-        ctx.fillStyle = "rgba(0,0,0,0.35)";
-        ctx.beginPath();
-        ctx.ellipse(p.x + 4, p.y + 6, p.r, p.r * 0.55, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#163322";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "#1f4a30";
-        ctx.beginPath();
-        ctx.arc(p.x - 2, p.y - 2, p.r * 0.62, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (p.type === "fountain") {
-        ctx.fillStyle = "#1a3040";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(120,210,255,0.45)";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r - 6 + Math.sin(time * 2) * 1.5, 0, Math.PI * 2);
-        ctx.stroke();
-      } else if (p.type === "path") {
-        ctx.fillStyle = "#243044";
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-      } else if (p.type === "statue") {
-        ctx.fillStyle = "#3a4150";
-        ctx.fillRect(p.x - 10, p.y - 10, 20, 20);
-        ctx.fillStyle = "#c9b27a";
-        ctx.fillRect(p.x - 4, p.y - 18, 8, 16);
-      } else if (p.type === "bench") {
-        ctx.fillStyle = "#3a2e22";
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-      } else if (p.type === "container") {
-        ctx.fillStyle = "rgba(0,0,0,0.35)";
-        ctx.fillRect(p.x + 3, p.y + 4, p.w, p.h);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-        ctx.strokeStyle = "rgba(255,255,255,0.12)";
-        ctx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
-      } else if (p.type === "crane") {
-        ctx.strokeStyle = "#8a7340";
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x, p.y - p.h);
-        ctx.lineTo(p.x + 70, p.y - p.h + 10);
-        ctx.stroke();
-        ctx.fillStyle = "#c9a24a";
-        ctx.fillRect(p.x - 6, p.y - 8, 12, 12);
-      } else if (p.type === "pier") {
-        ctx.fillStyle = "#2a3038";
-        ctx.fillRect(p.x, p.y, p.w, p.h);
-      } else if (p.type === "stack") {
-        ctx.fillStyle = "#2a241c";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = "rgba(180,180,180,0.08)";
-        ctx.beginPath();
-        ctx.arc(p.x + Math.sin(time + p.x) * 6, p.y - 18 - (time * 12 % 20), 10, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (p.type === "pylon") {
-        ctx.strokeStyle = "#6a5a30";
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y + 16);
-        ctx.lineTo(p.x, p.y - 18);
-        ctx.lineTo(p.x + 16, p.y - 10);
-        ctx.stroke();
-        ctx.fillStyle = "rgba(255, 210, 90, 0.7)";
-        ctx.fillRect(p.x - 2, p.y - 20, 4, 4);
-      } else if (p.type === "tank") {
-        ctx.fillStyle = "#2a3034";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(255,180,70,0.25)";
-        ctx.stroke();
-      }
-    });
-  }
+    const mats = {
+      centrum: facadeMaterial("#1a2740", false, true),
+      pristav: facadeMaterial("#1c2830", true, false),
+      priemysel: facadeMaterial("#2c2618", true, false),
+      policia: facadeMaterial("#1a2a3c", false, false),
+      nemocnica: facadeMaterial("#243240", false, false),
+      park: facadeMaterial("#1a2230", true, false),
+      namestie: facadeMaterial("#2a2430", true, true),
+      default: facadeMaterial("#1a2230", true, false),
+    };
 
-  function drawBuildings(ctx, city, cam, view, time) {
     city.buildings.forEach(function (b) {
-      if (!visible(cam, view, b.x + b.w * 0.5, b.y + b.h * 0.5, 40)) return;
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.fillRect(b.x + 7, b.y + 9, b.w, b.h);
-      ctx.fillStyle = shade(b.roof, -18);
-      ctx.fillRect(b.x, b.y + b.h - 2, b.w, 7);
-      ctx.fillStyle = b.roof;
-      ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.strokeStyle = "rgba(255,255,255,0.06)";
-      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
-
-      if (b.windows) {
-        for (let i = 0; i < b.windows.length; i++) {
-          const w = b.windows[i];
-          if (!w.lit) {
-            ctx.fillStyle = "rgba(8,12,18,0.7)";
-          } else if (w.neon) {
-            ctx.fillStyle = (Math.sin(time * 3 + i) > 0.2) ? "#ff4fd8" : "#5ce1ff";
-          } else {
-            ctx.fillStyle = w.warm ? "rgba(255, 196, 110, 0.85)" : "rgba(150, 210, 255, 0.7)";
-          }
-          ctx.fillRect(b.x + w.x, b.y + w.y, 8, 8);
-        }
+      const h = b.height || 36;
+      const mat = mats[b.district] || mats.default;
+      const face = mat.clone();
+      face.map = mat.map.clone();
+      face.emissiveMap = face.map;
+      face.map.repeat.set(Math.max(1, b.w / 48), Math.max(1, h / 64));
+      face.map.needsUpdate = true;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.w, h, b.h), face);
+      mesh.position.set(b.x + b.w * 0.5, h * 0.5, b.y + b.h * 0.5);
+      cityRoot.add(mesh);
+      if (b.neon || b.landmark) {
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.min(b.w * 0.7, 48), 3, 2),
+          new THREE.MeshBasicMaterial({ color: b.district === "centrum" ? 0xff4fd8 : 0x5ce1ff })
+        );
+        strip.position.set(b.x + b.w * 0.5, Math.min(h - 6, 18), b.y - 1);
+        cityRoot.add(strip);
       }
-
-      if (b.neon) {
-        ctx.fillStyle = "rgba(255, 70, 180, 0.8)";
-        ctx.fillRect(b.x + 8, b.y + 4, Math.min(46, b.w - 16), 3);
-        ctx.fillStyle = "rgba(92, 225, 255, 0.75)";
-        ctx.fillRect(b.x + b.w - 28, b.y + b.h - 8, 18, 3);
-      }
-
       if (b.landmark) {
-        ctx.fillStyle = "rgba(244, 230, 190, 0.92)";
-        ctx.font = "700 13px Rajdhani, sans-serif";
-        ctx.fillText(b.name, b.x + 8, b.y - 8);
-        if (b.kind === "hospital") {
-          ctx.fillStyle = "#ff5d6c";
-          ctx.fillRect(b.x + b.w * 0.5 - 3, b.y + 16, 6, 18);
-          ctx.fillRect(b.x + b.w * 0.5 - 9, b.y + 22, 18, 6);
-        }
-        if (b.kind === "police") {
-          ctx.fillStyle = Math.sin(time * 8) > 0 ? "#5ce1ff" : "#ff4d6d";
-          ctx.fillRect(b.x + 12, b.y + 12, 10, 6);
-        }
-        if (b.kind === "plant") {
-          ctx.fillStyle = "rgba(255, 170, 60, " + (0.4 + Math.sin(time * 3) * 0.2) + ")";
-          ctx.fillRect(b.x + b.w - 22, b.y + 12, 10, 10);
-        }
+        const sign = makeLabel(b.name, "#f4e6be");
+        sign.position.set(b.x + b.w * 0.5, h + 16, b.y + b.h * 0.5);
+        cityRoot.add(sign);
       }
     });
-  }
 
-  function shade(hex, amt) {
-    const n = parseInt(hex.slice(1), 16);
-    let r = (n >> 16) + amt;
-    let g = ((n >> 8) & 255) + amt;
-    let b = (n & 255) + amt;
-    r = DVZ.clamp(r, 0, 255);
-    g = DVZ.clamp(g, 0, 255);
-    b = DVZ.clamp(b, 0, 255);
-    return "rgb(" + r + "," + g + "," + b + ")";
-  }
+    city.props.forEach(function (p) {
+      if (p.type === "tree") {
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.8, 10, 5), new THREE.MeshLambertMaterial({ color: 0x3a2a1c }));
+        trunk.position.set(p.x, 5, p.y);
+        const crown = new THREE.Mesh(new THREE.ConeGeometry(p.r * 0.9, p.r * 1.6, 6), new THREE.MeshLambertMaterial({ color: 0x1b4a2c }));
+        crown.position.set(p.x, 12 + p.r * 0.4, p.y);
+        cityRoot.add(trunk);
+        cityRoot.add(crown);
+      } else if (p.type === "container") {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(p.w, 16, p.h), new THREE.MeshLambertMaterial({ color: new THREE.Color(p.color) }));
+        box.position.set(p.x + p.w * 0.5, 8, p.y + p.h * 0.5);
+        cityRoot.add(box);
+      } else if (p.type === "crane") {
+        const mast = new THREE.Mesh(new THREE.BoxGeometry(4, 70, 4), new THREE.MeshLambertMaterial({ color: 0x8a7340 }));
+        mast.position.set(p.x, 35, p.y);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(64, 3, 3), new THREE.MeshLambertMaterial({ color: 0xc9a24a }));
+        arm.position.set(p.x + 28, 68, p.y);
+        cityRoot.add(mast);
+        cityRoot.add(arm);
+      } else if (p.type === "stack") {
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.7, p.r, 54, 8), new THREE.MeshLambertMaterial({ color: 0x3a3228 }));
+        stack.position.set(p.x, 27, p.y);
+        cityRoot.add(stack);
+      } else if (p.type === "tank") {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r, 28, 8), new THREE.MeshLambertMaterial({ color: 0x2a3034 }));
+        tank.position.set(p.x, 14, p.y);
+        cityRoot.add(tank);
+      } else if (p.type === "fountain") {
+        const f = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r, 4, 12), new THREE.MeshLambertMaterial({ color: 0x1a4058, emissive: 0x0a3048, emissiveIntensity: 0.4 }));
+        f.position.set(p.x, 2, p.y);
+        cityRoot.add(f);
+      } else if (p.type === "pier") {
+        const pier = new THREE.Mesh(new THREE.BoxGeometry(p.w, 4, p.h), new THREE.MeshLambertMaterial({ color: 0x2a3038 }));
+        pier.position.set(p.x + p.w * 0.5, 2, p.y + p.h * 0.5);
+        cityRoot.add(pier);
+      }
+    });
 
-  function drawStreetlights(ctx, city, cam, view, time) {
+    const poleGeo = new THREE.CylinderGeometry(0.7, 0.9, 16, 5);
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0x2a3038 });
+    const poles = new THREE.InstancedMesh(poleGeo, poleMat, city.lights.length);
+    const dummy = new THREE.Object3D();
     city.lights.forEach(function (L, i) {
-      if (!visible(cam, view, L.x, L.y, 70)) return;
-      const flicker = 0.82 + Math.sin(time * 2.2 + i) * 0.08;
-      const spr = glowSprite(L.neon ? "neon" : "warm");
-      const size = (L.neon ? 78 : 68) * flicker;
-      ctx.globalAlpha = 0.9;
-      ctx.drawImage(spr, L.x - size * 0.5, L.y - size * 0.5, size, size);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = L.neon ? "#9af0ff" : "#ffd59a";
-      ctx.fillRect(L.x - 1.5, L.y - 1.5, 3, 3);
+      dummy.position.set(L.x, 8, L.y);
+      dummy.updateMatrix();
+      poles.setMatrixAt(i, dummy.matrix);
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(2.2, 6, 6),
+        new THREE.MeshBasicMaterial({ color: L.neon ? 0x9af0ff : 0xffd59a })
+      );
+      bulb.position.set(L.x, 16.5, L.y);
+      cityRoot.add(bulb);
     });
-  }
+    poles.instanceMatrix.needsUpdate = true;
+    cityRoot.add(poles);
 
-  function drawCars(ctx, city, cam, view, time) {
-    const roads = city.roads;
-    for (let i = 0; i < 18; i++) {
-      const road = roads[i % roads.length];
-      let x;
-      let y;
-      if (road.axis === "v") {
-        x = road.x + 22 + (i % 2) * 28;
-        y = road.y + ((time * (38 + (i % 5) * 8) + i * 180) % Math.max(80, road.h));
-      } else {
-        y = road.y + 22 + (i % 2) * 28;
-        x = road.x + ((time * (42 + (i % 4) * 7) + i * 210) % Math.max(80, road.w));
-      }
-      if (!visible(cam, view, x, y, 20)) continue;
-      ctx.fillStyle = i % 3 === 0 ? "rgba(255, 210, 120, 0.9)" : "rgba(180, 220, 255, 0.85)";
-      ctx.fillRect(x, y, road.axis === "v" ? 6 : 12, road.axis === "v" ? 12 : 6);
-    }
-  }
-
-  function drawSearchlights(ctx, city, time) {
     city.searchlights.forEach(function (s) {
-      const ang = s.angle + time * s.speed;
-      const x2 = s.x + Math.cos(ang) * s.reach;
-      const y2 = s.y + Math.sin(ang) * s.reach;
-      const x3 = s.x + Math.cos(ang + 0.18) * s.reach;
-      const y3 = s.y + Math.sin(ang + 0.18) * s.reach;
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.moveTo(s.x, s.y);
-      ctx.lineTo(x2, y2);
-      ctx.lineTo(x3, y3);
-      ctx.closePath();
-      ctx.fill();
+      const pivot = new THREE.Group();
+      pivot.position.set(s.x, 28, s.y);
+      const cone = new THREE.Mesh(
+        new THREE.ConeGeometry(28, s.reach, 10, 1, true),
+        new THREE.MeshBasicMaterial({
+          color: 0xb8d8ff,
+          transparent: true,
+          opacity: 0.08,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      cone.rotation.x = Math.PI / 2;
+      cone.position.z = s.reach * 0.5;
+      pivot.add(cone);
+      cityRoot.add(pivot);
+      searchNodes.push({ pivot: pivot, speed: s.speed, angle: s.angle });
     });
+
+    DVZ.DISTRICTS.forEach(function (d) {
+      const label = makeLabel(d.name, "#f4d27a");
+      label.position.set(d.x + d.w * 0.5, 86, d.y + 40);
+      label.scale.set(70, 18, 1);
+      cityRoot.add(label);
+    });
+
+    builtSeed = city.seed;
   }
 
-  function drawObjectives(ctx, state, cam, view) {
-    state.objectives.forEach(function (o) {
-      if (!visible(cam, view, o.x, o.y, 40)) return;
-      const color =
-        o.type === "vault" ? "#f4d27a" :
-        o.type === "beacon" ? "#ff4d6d" :
-        o.type === "zone" ? (o.owner === "zlo" ? "#ff4d6d" : o.owner === "dobro" ? "#5ce1ff" : "#d7dde8") :
-        "#c084fc";
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, o.r + Math.sin(state.time * 3) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = color;
-      ctx.globalAlpha = 0.16;
-      ctx.beginPath();
-      ctx.arc(o.x, o.y, o.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      if (o.progress > 0) {
-        ctx.strokeStyle = "#fff";
-        ctx.beginPath();
-        ctx.arc(o.x, o.y, o.r + 6, -Math.PI / 2, -Math.PI / 2 + o.progress * Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = "#f4efe2";
-      ctx.font = "600 11px Rajdhani, sans-serif";
-      ctx.fillText(o.name, o.x - 22, o.y - o.r - 8);
-    });
+  function makeLabel(text, color) {
+    const THREE = global.THREE;
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 96;
+    const g = c.getContext("2d");
+    g.clearRect(0, 0, 512, 96);
+    g.font = "700 42px Rajdhani, sans-serif";
+    g.fillStyle = color;
+    g.textAlign = "center";
+    g.fillText(text, 256, 60);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    const spr = new THREE.Sprite(mat);
+    spr.scale.set(90, 18, 1);
+    return spr;
   }
 
-  function drawFx(ctx, state) {
-    state.smokes.forEach(function (s) {
-      ctx.fillStyle = "rgba(160,140,190," + Math.min(0.35, s.life * 0.12) + ")";
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    state.pulses.forEach(function (p) {
-      ctx.strokeStyle = "rgba(92,225,255," + Math.max(0, p.life * 1.6) + ")";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.stroke();
-    });
-    state.particles.forEach(function (p) {
-      ctx.globalAlpha = Math.max(0, p.life * 2);
-      ctx.fillStyle = p.color;
-      ctx.fillRect(p.x, p.y, 3, 3);
-      ctx.globalAlpha = 1;
-    });
-  }
-
-  function drawActors(ctx, state) {
-    state.actors.forEach(function (a) {
-      if (a.captured) return;
-      const team = DVZ.TEAMS[a.team];
-      ctx.fillStyle = "rgba(0,0,0,0.4)";
-      ctx.beginPath();
-      ctx.ellipse(a.x + 3, a.y + 8, 11, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      if (a.smokeT > 0) {
-        ctx.fillStyle = "rgba(180,160,210,0.25)";
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 22, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      ctx.fillStyle = team.color;
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, a.isPlayer ? 12 : 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#0b1018";
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, 5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = a.isPlayer ? team.accent : "rgba(255,255,255,0.35)";
-      ctx.lineWidth = a.isPlayer ? 2.5 : 1.5;
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, a.isPlayer ? 15 : 12, 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = team.accent;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(a.x + Math.cos(a.angle) * 16, a.y + Math.sin(a.angle) * 16);
-      ctx.stroke();
-
-      if (a.stunT > 0) {
-        ctx.strokeStyle = "#f4d27a";
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 18, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (a.capture > 0) {
-        ctx.strokeStyle = "#5ce1ff";
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 20, -Math.PI / 2, -Math.PI / 2 + a.capture * Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = "rgba(244,239,226,0.85)";
-      ctx.font = "600 10px Rajdhani, sans-serif";
-      ctx.fillText(a.name, a.x - 10, a.y - 18);
-    });
-  }
-
-  function drawPing(ctx, ping) {
-    ctx.strokeStyle = "rgba(244,210,122,0.9)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(ping.x, ping.y, 16 + (1.6 - ping.t) * 10, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  function drawVignette(ctx, view) {
-    const g = ctx.createRadialGradient(view.w * 0.5, view.h * 0.5, view.h * 0.2, view.w * 0.5, view.h * 0.5, view.h * 0.78);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, "rgba(0,0,0,0.45)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, view.w, view.h);
-  }
-
-  function drawRain(ctx, view, time) {
-    ctx.strokeStyle = "rgba(170,200,230,0.08)";
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 36; i++) {
-      const x = ((i * 97 + time * 80) % (view.w + 40)) - 20;
-      const y = ((i * 53 + time * 220) % (view.h + 40)) - 20;
-      ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x - 4, y + 12);
-      ctx.stroke();
+  function makeActor(a) {
+    const THREE = global.THREE;
+    const team = DVZ.TEAMS[a.team];
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(5.2, 10, 3, 6),
+      new THREE.MeshLambertMaterial({
+        color: new THREE.Color(team.color),
+        emissive: new THREE.Color(team.color),
+        emissiveIntensity: a.isPlayer ? 0.45 : 0.22,
+      })
+    );
+    body.position.y = 11;
+    g.add(body);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(3.4, 8, 8),
+      new THREE.MeshLambertMaterial({ color: 0x1a1410 })
+    );
+    head.position.y = 20;
+    g.add(head);
+    if (a.team === "dobro") {
+      const cape = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 18),
+        new THREE.MeshLambertMaterial({ color: 0x1d4e6e, side: THREE.DoubleSide, emissive: 0x2a7aa0, emissiveIntensity: 0.55 })
+      );
+      cape.position.set(0, 12, -7);
+      cape.rotation.x = 0.18;
+      g.add(cape);
+      g.userData.cape = cape;
+    } else {
+      const hood = new THREE.Mesh(
+        new THREE.ConeGeometry(4.2, 6, 6),
+        new THREE.MeshLambertMaterial({ color: 0x6b2140, emissive: 0x3a1028, emissiveIntensity: 0.35 })
+      );
+      hood.position.y = 22;
+      g.add(hood);
     }
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(8, 0.6, 6, 16),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(team.accent) })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 1.2;
+    g.add(ring);
+    actorRoot.add(g);
+    return g;
   }
 
-  function drawMinimap(ctx, view, state, cam) {
-    const mw = Math.min(168, view.w * 0.28);
-    const mh = mw * (WORLD.h / WORLD.w);
-    const mx = view.w - mw - 14;
-    const my = 14;
-    ctx.fillStyle = "rgba(6,10,16,0.78)";
-    ctx.fillRect(mx, my, mw, mh);
-    ctx.strokeStyle = "rgba(244,210,122,0.35)";
-    ctx.strokeRect(mx, my, mw, mh);
+  function syncActors(state) {
+    const seen = {};
+    state.actors.forEach(function (a) {
+      seen[a.id] = true;
+      if (!actorMeshes[a.id]) actorMeshes[a.id] = makeActor(a);
+      const m = actorMeshes[a.id];
+      m.visible = !a.captured;
+      m.position.set(a.x, a.z || 0, a.y);
+      m.rotation.y = a.angle;
+      if (m.userData.cape) m.userData.cape.rotation.x = 0.25 + Math.sin(state.time * 6) * 0.08;
+    });
+    Object.keys(actorMeshes).forEach(function (id) {
+      if (!seen[id]) actorMeshes[id].visible = false;
+    });
+  }
 
+  function syncBeacons(state) {
+    const THREE = global.THREE;
+    const seen = {};
+    state.objectives.forEach(function (o) {
+      seen[o.id] = true;
+      if (!beaconMeshes[o.id]) {
+        const color = o.type === "beacon" ? 0xff4d6d : o.type === "vault" ? 0xf4d27a : o.type === "zone" ? 0x5ce1ff : 0xc084fc;
+        const g = new THREE.Group();
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(6, 10, 420, 8, 1, true),
+          new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.38, side: THREE.DoubleSide, depthWrite: false })
+        );
+        beam.position.y = 210;
+        const core = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.2, 2.2, 420, 6),
+          new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.85 })
+        );
+        core.position.y = 210;
+        g.add(beam);
+        g.add(core);
+        beaconRoot.add(g);
+        beaconMeshes[o.id] = g;
+      }
+      beaconMeshes[o.id].position.set(o.x, 0, o.y);
+      beaconMeshes[o.id].visible = true;
+    });
+    Object.keys(beaconMeshes).forEach(function (id) {
+      if (!seen[id]) {
+        beaconRoot.remove(beaconMeshes[id]);
+        delete beaconMeshes[id];
+      }
+    });
+  }
+
+  function syncFx(state) {
+    const THREE = global.THREE;
+    while (fxRoot.children.length) fxRoot.remove(fxRoot.children[0]);
+    state.pulses.forEach(function (p) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(p.r, 1.4, 6, 20),
+        new THREE.MeshBasicMaterial({ color: 0x5ce1ff, transparent: true, opacity: Math.max(0.1, p.life * 1.6) })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(p.x, 3, p.y);
+      fxRoot.add(ring);
+    });
+    state.smokes.forEach(function (s) {
+      const cloud = new THREE.Mesh(
+        new THREE.SphereGeometry(s.r * 0.45, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xb9a6d4, transparent: true, opacity: 0.22 })
+      );
+      cloud.position.set(s.x, 16, s.y);
+      fxRoot.add(cloud);
+    });
+    state.actors.forEach(function (a) {
+      if (a.dashT > 0) {
+        const trail = new THREE.Mesh(
+          new THREE.SphereGeometry(4, 6, 6),
+          new THREE.MeshBasicMaterial({ color: a.team === "dobro" ? 0x5ce1ff : 0xff4d6d, transparent: true, opacity: 0.35 })
+        );
+        trail.position.set(a.x - Math.sin(a.angle) * 10, (a.z || 0) + 10, a.y - Math.cos(a.angle) * 10);
+        fxRoot.add(trail);
+      }
+    });
+  }
+
+  function placeCamera(state) {
+    const cam = state.camera;
+    let dist = state.phase === "menu" ? (cam.dist || 420) : 156;
+    const pitch = cam.pitch || 0.42;
+    const yaw = cam.yaw || 0;
+    const targetY = state.phase === "play" ? ((DVZ.Sim.getPlayer(state).z || 0) + 18) : 70;
+    if (state.city && state.phase === "play") {
+      for (let d = dist; d > 48; d -= 12) {
+        const tx = cam.x - Math.sin(yaw) * Math.cos(pitch) * d;
+        const tz = cam.y - Math.cos(yaw) * Math.cos(pitch) * d;
+        if (!DVZ.blocked3(state.city, tx, tz, 8, 10)) {
+          dist = d;
+          break;
+        }
+      }
+    }
+    const cx = cam.x - Math.sin(yaw) * Math.cos(pitch) * dist;
+    const cz = cam.y - Math.cos(yaw) * Math.cos(pitch) * dist;
+    const cy = targetY + Math.sin(pitch) * dist;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(cam.x, targetY, cam.y);
+  }
+
+  function drawMinimap(state) {
+    if (!miniCtx || state.phase !== "play") {
+      if (minimap) minimap.style.display = "none";
+      return;
+    }
+    minimap.style.display = "block";
+    const mw = minimap.width;
+    const mh = minimap.height;
+    miniCtx.fillStyle = "rgba(6,10,16,0.82)";
+    miniCtx.fillRect(0, 0, mw, mh);
     const sx = mw / WORLD.w;
     const sy = mh / WORLD.h;
     DVZ.DISTRICTS.forEach(function (d) {
-      ctx.fillStyle = d.tint;
-      ctx.globalAlpha = 0.85;
-      ctx.fillRect(mx + d.x * sx, my + d.y * sy, d.w * sx, d.h * sy);
-      ctx.globalAlpha = 1;
+      miniCtx.fillStyle = d.tint;
+      miniCtx.fillRect(d.x * sx, d.y * sy, d.w * sx, d.h * sy);
     });
-    ctx.fillStyle = "#0a2230";
+    miniCtx.fillStyle = "#0a3348";
     state.city.waters.forEach(function (w) {
-      ctx.fillRect(mx + w.x * sx, my + w.y * sy, w.w * sx, Math.max(2, w.h * sy));
+      miniCtx.fillRect(w.x * sx, w.y * sy, w.w * sx, Math.max(2, w.h * sy));
     });
     state.objectives.forEach(function (o) {
-      ctx.fillStyle = o.type === "beacon" ? "#ff4d6d" : o.type === "vault" ? "#f4d27a" : "#c084fc";
-      ctx.fillRect(mx + o.x * sx - 1.5, my + o.y * sy - 1.5, 3, 3);
+      miniCtx.fillStyle = o.type === "beacon" ? "#ff4d6d" : o.type === "vault" ? "#f4d27a" : "#c084fc";
+      miniCtx.fillRect(o.x * sx - 1.5, o.y * sy - 1.5, 3, 3);
     });
     state.actors.forEach(function (a) {
       if (a.captured) return;
-      ctx.fillStyle = DVZ.TEAMS[a.team].color;
-      const r = a.isPlayer ? 3 : 2;
-      ctx.beginPath();
-      ctx.arc(mx + a.x * sx, my + a.y * sy, r, 0, Math.PI * 2);
-      ctx.fill();
+      miniCtx.fillStyle = DVZ.TEAMS[a.team].color;
+      miniCtx.beginPath();
+      miniCtx.arc(a.x * sx, a.y * sy, a.isPlayer ? 3 : 2, 0, Math.PI * 2);
+      miniCtx.fill();
     });
-    ctx.strokeStyle = "rgba(255,255,255,0.35)";
-    ctx.strokeRect(mx + cam.x * sx, my + cam.y * sy, view.w * sx, view.h * sy);
-
-    state._minimap = { x: mx, y: my, w: mw, h: mh, sx: sx, sy: sy };
+    if (state.ping) {
+      miniCtx.strokeStyle = "#f4d27a";
+      miniCtx.beginPath();
+      miniCtx.arc(state.ping.x * sx, state.ping.y * sy, 5, 0, Math.PI * 2);
+      miniCtx.stroke();
+    }
+    state._minimap = {
+      x: minimap.offsetLeft,
+      y: minimap.offsetTop,
+      w: minimap.clientWidth,
+      h: minimap.clientHeight,
+      sx: minimap.clientWidth / WORLD.w,
+      sy: minimap.clientHeight / WORLD.h,
+    };
   }
 
-  function drawOffscreenMarkers(ctx, view, state, cam) {
-    if (state.phase !== "play") return;
-    state.objectives.forEach(function (o) {
-      const sx = o.x - cam.x;
-      const sy = o.y - cam.y;
-      if (sx >= 20 && sy >= 20 && sx <= view.w - 20 && sy <= view.h - 20) return;
-      const cx = view.w * 0.5;
-      const cy = view.h * 0.5;
-      const ang = Math.atan2(sy - cy, sx - cx);
-      const px = DVZ.clamp(cx + Math.cos(ang) * (view.w * 0.42), 24, view.w - 24);
-      const py = DVZ.clamp(cy + Math.sin(ang) * (view.h * 0.38), 48, view.h - 48);
-      ctx.fillStyle = o.type === "beacon" ? "#ff4d6d" : "#f4d27a";
-      ctx.beginPath();
-      ctx.arc(px, py, 5, 0, Math.PI * 2);
-      ctx.fill();
+  function draw(canvas, state) {
+    if (!global.THREE) return;
+    ensure(canvas);
+    resize(canvas);
+    if (state.city && builtSeed !== state.city.seed) buildCity(state.city);
+    clock.t = state.time;
+    searchNodes.forEach(function (s) {
+      s.pivot.rotation.y = s.angle + state.time * s.speed;
     });
+    if (state.phase === "play") {
+      syncActors(state);
+      syncBeacons(state);
+      syncFx(state);
+    } else {
+      actorRoot.visible = false;
+    }
+    if (state.phase === "play") actorRoot.visible = true;
+    placeCamera(state);
+    renderer.render(scene, camera);
+    drawMinimap(state);
   }
 
   function minimapHit(state, x, y) {
@@ -603,5 +544,5 @@
     return { x: (x - m.x) / m.sx, y: (y - m.y) / m.sy };
   }
 
-  DVZ.Render = { draw: draw, minimapHit: minimapHit, camOrigin: camOrigin, viewSize: viewSize };
+  DVZ.Render = { draw: draw, minimapHit: minimapHit };
 })(window);

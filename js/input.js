@@ -3,7 +3,8 @@
   "use strict";
 
   const keys = Object.create(null);
-  const pointer = { x: 0, y: 0, down: false };
+  const pointer = { x: 0, y: 0, down: false, drag: false, lx: 0, ly: 0 };
+  const look = { x: 0, y: 0, active: false, id: null, ox: 0, oy: 0 };
   const touch = {
     active: false,
     stickId: null,
@@ -17,6 +18,9 @@
   const state = {
     moveX: 0,
     moveY: 0,
+    lookX: 0,
+    lookY: 0,
+    looking: false,
     action: false,
     dash: false,
     jump: false,
@@ -61,12 +65,31 @@
     });
     canvas.addEventListener("pointerdown", function (e) {
       pointer.down = true;
+      pointer.drag = false;
       const rect = canvas.getBoundingClientRect();
       pointer.x = e.clientX - rect.left;
       pointer.y = e.clientY - rect.top;
+      pointer.lx = e.clientX;
+      pointer.ly = e.clientY;
+      if (e.pointerType !== "touch" || e.clientX > window.innerWidth * 0.42) {
+        look.active = true;
+        look.ox = e.clientX;
+        look.oy = e.clientY;
+      }
+    });
+    window.addEventListener("pointermove", function (e) {
+      if (!look.active) return;
+      const dx = e.clientX - look.ox;
+      const dy = e.clientY - look.oy;
+      if (Math.hypot(dx, dy) > 3) pointer.drag = true;
+      look.x += dx;
+      look.y += dy;
+      look.ox = e.clientX;
+      look.oy = e.clientY;
     });
     window.addEventListener("pointerup", function () {
       pointer.down = false;
+      look.active = false;
     });
   }
 
@@ -167,15 +190,21 @@
     if (!pad) return null;
     const ax = pad.axes[0] || 0;
     const ay = pad.axes[1] || 0;
+    const rx = pad.axes[2] || 0;
+    const ry = pad.axes[3] || 0;
     const dead = 0.18;
     const mx = Math.abs(ax) > dead ? ax : 0;
     const my = Math.abs(ay) > dead ? ay : 0;
+    const lx = Math.abs(rx) > dead ? rx : 0;
+    const ly = Math.abs(ry) > dead ? ry : 0;
     const btn = function (i) { return !!(pad.buttons[i] && pad.buttons[i].pressed); };
     const dpadX = (btn(15) ? 1 : 0) - (btn(14) ? 1 : 0);
     const dpadY = (btn(13) ? 1 : 0) - (btn(12) ? 1 : 0);
     return {
       moveX: mx || dpadX,
       moveY: my || dpadY,
+      lookX: lx,
+      lookY: ly,
       action: btn(0),
       dash: btn(1) || btn(5) || btn(7),
       jump: btn(3),
@@ -211,13 +240,26 @@
     }
 
     const action = !!(keys.KeyE || keys.Space || touch.buttons.action || (pad && pad.action));
-    const dash = !!(keys.ShiftLeft || keys.ShiftRight || keys.KeyQ || touch.buttons.dash || (pad && pad.dash));
+    const dash = !!(keys.ShiftLeft || keys.ShiftRight || touch.buttons.dash || (pad && pad.dash));
     const jump = !!(keys.KeyF || keys.ControlLeft || touch.buttons.jump || (pad && pad.jump));
     const gadget = !!(keys.KeyR || keys.KeyC || touch.buttons.gadget || (pad && pad.gadget));
     const pause = !!(keys.Escape || keys.KeyP || (pad && pad.pause));
 
+    let lookX = look.x;
+    let lookY = look.y;
+    look.x = 0;
+    look.y = 0;
+    if (keys.KeyQ) lookX -= 8;
+    if (keys.KeyE) lookX += 8;
+    if (pad) {
+      lookX += pad.lookX * 14;
+      lookY += pad.lookY * 10;
+    }
     state.moveX = mx;
     state.moveY = my;
+    state.lookX = lookX;
+    state.lookY = lookY;
+    state.looking = Math.abs(lookX) + Math.abs(lookY) > 0.2 || look.active;
     state.action = action;
     state.dash = dash;
     state.jump = jump;
