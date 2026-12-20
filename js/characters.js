@@ -227,9 +227,33 @@
     if (!actor.isPlayer) ring.visible = false;
     g.add(ring);
     g.userData.ring = ring;
+    const flag = new THREE.Group();
+    const pole = mesh(new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), mat(0x8899aa), 0, 1.55, -0.28);
+    const cloth = mesh(
+      new THREE.PlaneGeometry(0.7, 0.42),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+      0.36,
+      2.05,
+      -0.28
+    );
+    flag.add(pole);
+    flag.add(cloth);
+    flag.visible = false;
+    g.add(flag);
+    g.userData.flag = flag;
+    g.userData.flagCloth = cloth;
     g.userData.phase = Math.random() * 10;
     g.userData.scale = RIG_SCALE;
     return g;
+  }
+
+  function setFlag(mesh, team) {
+    const flag = mesh.userData.flag;
+    if (!flag) return;
+    flag.visible = !!team;
+    if (team && mesh.userData.flagCloth) {
+      mesh.userData.flagCloth.material.color.set(team === "dobro" ? 0x5ce1ff : 0xff4d6d);
+    }
   }
 
   function animate(mesh, actor, time) {
@@ -276,9 +300,10 @@
       rig.armR.userData.fore.rotation.x = -0.15;
       rig.torso.rotation.y = -0.35 * punch;
       rig.torso.rotation.x = 0.18;
-    } else if (acting) {
-      rig.armR.rotation.x = -1.15;
-      rig.armR.userData.fore.rotation.x = -0.2;
+    } else     if (acting) {
+      rig.armR.rotation.x = -1.35;
+      rig.armR.userData.fore.rotation.x = -0.05;
+      rig.armL.rotation.x = -0.55;
     } else {
       rig.torso.rotation.y = 0;
     }
@@ -304,5 +329,5 @@
     return box.min.y;
   }
 
-  DVZ.Characters = { create: create, animate: animate, soleY: soleY, RIG_SCALE: RIG_SCALE };
+  DVZ.Characters = { create: create, animate: animate, soleY: soleY, setFlag: setFlag, RIG_SCALE: RIG_SCALE };
 })(window);

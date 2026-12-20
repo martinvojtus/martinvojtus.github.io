@@ -2,19 +2,19 @@
 (function (global) {
   "use strict";
 
-  const WORLD = { w: 2520, h: 1890 };
+  const WORLD = { w: 90, h: 56 };
   const ROUND_SECONDS = 180;
-  const SIDEWALK_HEIGHT = 0.18;
-  const BRIDGE_HEIGHT = 0.22;
+  const CTF_CAPTURES = 3;
+  const TDM_KILLS = 20;
   const MOVE = {
-    run: 6.2,
-    sprint: 9.6,
-    dash: 12.4,
+    run: 7.4,
+    sprint: 7.4,
+    dash: 16.8,
     jump: 8.4,
-    smoke: 7.1,
-    accel: 18,
-    brake: 24,
-    turn: 14,
+    accel: 28,
+    brake: 32,
+    turn: 16,
+    gravity: 26,
   };
 
   const TEAMS = {
@@ -24,8 +24,7 @@
       squad: "Strážcovia",
       color: "#5ce1ff",
       accent: "#f4d27a",
-      gadget: "Pulz",
-      gadgetHint: "Omráči blízkych členov Syndikátu",
+      bolt: 0x5ce1ff,
     },
     zlo: {
       id: "zlo",
@@ -33,19 +32,12 @@
       squad: "Syndikát",
       color: "#ff4d6d",
       accent: "#c084fc",
-      gadget: "Dym",
-      gadgetHint: "Dymová clona preruší prenasledovanie",
+      bolt: 0xff4d8a,
     },
   };
 
   const DISTRICTS = [
-    { id: "priemysel", name: "Priemyselná zóna / Elektráreň", x: 0, y: 0, w: 826, h: 686, tint: "#3a2a12" },
-    { id: "centrum", name: "Centrum", x: 826, y: 0, w: 868, h: 1000, tint: "#14243a" },
-    { id: "park", name: "Mestský park", x: 1694, y: 0, w: 826, h: 574, tint: "#102418" },
-    { id: "namestie", name: "Námestie", x: 1694, y: 574, w: 826, h: 426, tint: "#1a2030" },
-    { id: "policia", name: "Policajná stanica", x: 0, y: 686, w: 826, h: 314, tint: "#102033" },
-    { id: "pristav", name: "Prístav / Doky", x: 0, y: 1140, w: 1694, h: 750, tint: "#0d1c28" },
-    { id: "nemocnica", name: "Nemocnica", x: 1694, y: 1140, w: 826, h: 750, tint: "#1a2430" },
+    { id: "arena", name: "Aréna", x: 0, y: 0, w: WORLD.w, h: WORLD.h, tint: "#121820" },
   ];
 
   function clamp(v, a, b) {
@@ -58,15 +50,8 @@
     return Math.hypot(dx, dy);
   }
 
-  function districtAt(x, y) {
-    if (y >= 1000 && y <= 1140) {
-      return { id: "mosty", name: "Mosty nad riekou", x: 0, y: 1000, w: WORLD.w, h: 140 };
-    }
-    for (let i = 0; i < DISTRICTS.length; i++) {
-      const d = DISTRICTS[i];
-      if (x >= d.x && x < d.x + d.w && y >= d.y && y < d.y + d.h) return d;
-    }
-    return DISTRICTS[1];
+  function districtAt() {
+    return DISTRICTS[0];
   }
 
   function createActor(opts) {
@@ -85,31 +70,47 @@
       angle: opts.angle || 0,
       radius: 0.42,
       acting: false,
+      firing: false,
       hp: 100,
       maxHp: 100,
+      shield: 0,
+      maxShield: 100,
       stamina: 100,
       dashCd: 0,
-      jumpCd: 0,
-      gadgetCd: 0,
-      hitCd: 0,
-      hitT: 0,
+      fireCd: 0,
+      meleeCd: 0,
       dashT: 0,
-      jumpT: 0,
-      stunT: 0,
-      smokeT: 0,
-      capture: 0,
-      captured: false,
-      respawnT: 0,
-      interactT: 0,
-      combatT: 0,
+      jumpPadCd: 0,
       hurtT: 0,
-      aiState: "patrol",
+      dead: false,
+      respawnT: 0,
+      carrying: null,
+      boostT: 0,
+      holdT: 0,
+      kills: 0,
+      streak: 0,
+      streakT: 0,
+      aiState: "fight",
       aiTarget: null,
       aiTimer: 0,
-      patrolI: opts.patrolI || 0,
-      wanted: 0,
+      coverX: 0,
+      coverY: 0,
       scoreFlash: 0,
       stepT: 0,
+    };
+  }
+
+  function createFlag(team, x, y) {
+    return {
+      team: team,
+      homeX: x,
+      homeY: y,
+      x: x,
+      y: y,
+      z: 0,
+      carrierId: null,
+      dropped: false,
+      dropT: 0,
     };
   }
 
@@ -118,39 +119,39 @@
       phase: "menu",
       time: 0,
       roundLeft: ROUND_SECONDS,
+      mode: "ctf",
+      selectedMode: "ctf",
+      selectedTeam: "dobro",
       playerTeam: "dobro",
       playerId: 1,
       score: { dobro: 0, zlo: 0 },
       actors: [],
-      objectives: [],
+      flags: { dobro: null, zlo: null },
+      pickups: [],
+      bolts: [],
       particles: [],
-      smokes: [],
-      pulses: [],
-      hits: [],
       pops: [],
       feed: [],
       toast: null,
-      camera: { x: WORLD.w * 0.5, y: WORLD.h * 0.35, yaw: 0.2, pitch: 0.38, dist: 86, lookHold: 0 },
-      attract: { x: 1260, y: 480, t: 0 },
-      ping: null,
-      nextObjId: 1,
-      spawnTimer: 0,
+      banner: null,
+      hitmarker: 0,
+      shake: 0,
+      camera: { x: WORLD.w * 0.5, y: WORLD.h * 0.5, yaw: 0.2, pitch: 0.38, dist: 18, lookHold: 0 },
+      attract: { t: 0 },
       winner: null,
       muted: false,
       city: null,
-      tipT: 0,
-      tipOpen: false,
-      activeObjId: null,
-      nearObjId: null,
-      alerted: false,
       mapOpen: false,
-      capturing: null,
-      inBeam: false,
+      nextBoltId: 1,
     };
   }
 
   function pushToast(state, text, tone) {
-    state.toast = { text: text, tone: tone || "info", t: 1.2 };
+    state.toast = { text: text, tone: tone || "info", t: 1.35 };
+  }
+
+  function pushBanner(state, text, tone) {
+    state.banner = { text: text, tone: tone || "info", t: 1.8 };
   }
 
   function pushFeed(state, text, tone) {
@@ -159,12 +160,9 @@
 
   function addScore(state, team, amount, reason) {
     state.score[team] += amount;
-    const playerTeam = state.playerTeam;
-    if (team === playerTeam) {
-      pushToast(state, "+" + amount, team);
-    } else {
-      pushToast(state, (team === "dobro" ? "Dobro" : "Zlo") + " +" + amount, team);
-    }
+    const I18n = global.DVZ.I18n;
+    const label = I18n ? (team === "dobro" ? I18n.t("scoreDobro") : I18n.t("scoreZlo")) : TEAMS[team].name;
+    pushToast(state, label + " +" + amount, team);
     void reason;
   }
 
@@ -182,8 +180,8 @@
   global.DVZ = global.DVZ || {};
   global.DVZ.WORLD = WORLD;
   global.DVZ.ROUND_SECONDS = ROUND_SECONDS;
-  global.DVZ.SIDEWALK_HEIGHT = SIDEWALK_HEIGHT;
-  global.DVZ.BRIDGE_HEIGHT = BRIDGE_HEIGHT;
+  global.DVZ.CTF_CAPTURES = CTF_CAPTURES;
+  global.DVZ.TDM_KILLS = TDM_KILLS;
   global.DVZ.MOVE = MOVE;
   global.DVZ.TEAMS = TEAMS;
   global.DVZ.DISTRICTS = DISTRICTS;
@@ -191,9 +189,11 @@
   global.DVZ.dist = dist;
   global.DVZ.districtAt = districtAt;
   global.DVZ.createActor = createActor;
+  global.DVZ.createFlag = createFlag;
   global.DVZ.createState = createState;
   global.DVZ.pushFeed = pushFeed;
   global.DVZ.pushToast = pushToast;
+  global.DVZ.pushBanner = pushBanner;
   global.DVZ.addScore = addScore;
   global.DVZ.cameraBasis = cameraBasis;
 })(window);

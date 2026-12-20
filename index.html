@@ -7,8 +7,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Dobro vs. Zlo">
   <meta name="theme-color" content="#05070d">
-  <meta name="description" content="Nočná metropola. Vyber si stranu: Dobro alebo Zlo.">
-  <title>Dobro vs. Zlo — Nočná metropola</title>
+  <meta name="description" content="Nočná aréna. Dobro vs. Zlo. Vlajky a eliminácia.">
+  <title>Dobro vs. Zlo — Nočná aréna</title>
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
@@ -18,12 +18,12 @@
   <link rel="stylesheet" href="css/game.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Nočná 3D metropola"></canvas>
+  <canvas id="game" aria-label="Nočná 3D aréna"></canvas>
 
   <section id="menu" class="overlay">
-    <div class="panel">
+    <div class="panel glass">
       <div class="menu-top">
-        <p class="kicker" data-i18n="kicker">Nočná hliadka · v1</p>
+        <p class="kicker" data-i18n="kicker">Nočná aréna · UT</p>
         <div class="lang-switch" role="group" data-i18n-aria="langAria" aria-label="Jazyk">
           <button class="lang-btn is-on" type="button" data-lang="sk">SK</button>
           <span>|</span>
@@ -31,21 +31,26 @@
         </div>
       </div>
       <h1><span data-i18n="dobro">Dobro</span> <span class="vs">vs.</span> <span data-i18n="zlo">Zlo</span></h1>
-      <p class="lead" data-i18n="lead">Vyber si stranu a vstúp do nočnej metropoly. Centrum, prístav, elektráreň, park aj stanica sú blízko seba.</p>
-      <div class="picks">
-        <button class="pick dobro" id="pick-dobro" type="button">
-          <strong data-i18n="dobro">Dobro</strong>
-          <em data-i18n="dobroSquad">Strážcovia</em>
-          <p data-i18n="dobroBlurb">Hliadkuj, zneškodňuj sabotáže, zachytávaj zločincov a zabezpeč mestské zóny.</p>
-        </button>
-        <button class="pick zlo" id="pick-zlo" type="button">
-          <strong data-i18n="zlo">Zlo</strong>
-          <em data-i18n="zloSquad">Syndikát</em>
-          <p data-i18n="zloBlurb">Vylúp trezory, rozmiestni majáky chaosu a unikni pred dolapením.</p>
-        </button>
+      <p class="lead" data-i18n="lead">Kompaktná nočná strecha. Vlajky alebo eliminácia. Prvý kontakt so súperom príde za pár sekúnd.</p>
+
+      <p class="pick-label" data-i18n="modeLabel">Režim</p>
+      <div class="choice-row" id="mode-row">
+        <button class="choice is-on" id="mode-ctf" type="button" data-mode="ctf" data-i18n="modeCtf">Vlajky (CTF)</button>
+        <button class="choice" id="mode-tdm" type="button" data-mode="tdm" data-i18n="modeTdm">Eliminácia (TDM)</button>
       </div>
+
+      <p class="pick-label" data-i18n="teamLabel">Tím</p>
+      <div class="choice-row" id="team-row">
+        <button class="choice dobro is-on" id="team-dobro" type="button" data-team="dobro" data-i18n="dobro">Dobro</button>
+        <button class="choice zlo" id="team-zlo" type="button" data-team="zlo" data-i18n="zlo">Zlo</button>
+      </div>
+
+      <button class="play-cta" id="play-btn" type="button">
+        <strong data-i18n="play">HRAŤ</strong>
+        <em data-i18n="playSub">4v4 · 3 minúty</em>
+      </button>
       <div class="meta">
-        <span data-i18n="metaRound">Kolo trvá 3 minúty · sólo proti AI</span>
+        <span data-i18n="metaRound">Vlajky: prvý na 3 · Eliminácia: prvý na 20</span>
         <span data-i18n="metaInput">Mobil · klávesnica · gamepad</span>
       </div>
     </div>
@@ -53,73 +58,59 @@
 
   <div id="hud" class="hud is-hidden">
     <div class="topbar">
-      <div class="top-left">
-        <div class="scorebox">
-          <span data-i18n="scoreDobro">Dobro</span>
-          <b class="d" id="score-dobro">0</b>
-          <span class="dot">·</span>
-          <b class="z" id="score-zlo">0</b>
-          <span data-i18n="scoreZlo">Zlo</span>
-        </div>
-        <div class="objective" id="objective">🔵 0 m</div>
+      <div class="scorebox">
+        <span data-i18n="scoreDobro">Dobro</span>
+        <b class="d" id="score-dobro">0</b>
+        <span class="dot">·</span>
+        <b class="z" id="score-zlo">0</b>
+        <span data-i18n="scoreZlo">Zlo</span>
       </div>
       <div class="timerbox" id="timer">3:00</div>
+      <div class="flagbox" id="flagbox" aria-hidden="true">
+        <span class="flag-ico dobro" id="flag-dobro">🚩</span>
+        <span class="flag-ico zlo" id="flag-zlo">🚩</span>
+      </div>
       <div class="top-right">
         <button class="hud-btn" id="map-btn" type="button" data-i18n="mapBtn">🗺 MAPA</button>
         <button class="hud-btn mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
       </div>
     </div>
-    <div class="hint" id="hint">WASD pohyb · myš kamera · Space úder · Shift šprint · M mapa</div>
+    <div class="crosshair" id="crosshair" aria-hidden="true"></div>
+    <div class="hitmarker" id="hitmarker" aria-hidden="true"></div>
+    <div class="hint" id="hint">WASD pohyb · myš/Q-E kamera · klik/Space streľba · Shift šprint · M mapa</div>
     <div class="vitals">
-      <div class="hpbar" aria-hidden="true"><i id="hp"></i></div>
-      <div class="stamina" aria-hidden="true"><i id="stamina"></i></div>
+      <div class="vital-row"><small data-i18n="hp">HP</small><div class="hpbar" aria-hidden="true"><i id="hp"></i></div></div>
+      <div class="vital-row"><small data-i18n="shield">ŠTÍT</small><div class="shieldbar" aria-hidden="true"><i id="shield"></i></div></div>
     </div>
     <div id="toast" class="toast" aria-live="polite"></div>
-    <div id="capture" class="capture is-hidden">
-      <div class="capture-ring"><i id="capture-fill"></i></div>
-      <span id="capture-label">ZABERÁM...</span>
-    </div>
+    <div id="banner" class="banner" aria-live="polite"></div>
     <div id="world-ui" class="world-ui"></div>
-  </div>
-
-  <div id="tips" class="tips is-hidden">
-    <div class="tips-card">
-      <strong data-i18n="tipTitle">Ako hrať</strong>
-      <ul>
-        <li data-i18n="tip1">Choď k svetelnému lúču — v kruhu sa misia zaberá sama.</li>
-        <li data-i18n="tip2">Úder zasiahne blízkeho súpera. Šprint ťa zrýchli.</li>
-        <li data-i18n="tip3">MAPA ukáže celé mesto, súperov aj lúče.</li>
-      </ul>
-      <button id="tip-dismiss" type="button" data-i18n="tipDismiss">Rozumiem</button>
-    </div>
   </div>
 
   <div id="touch">
     <div id="stick"><div id="stick-knob"></div></div>
-    <button class="tbtn grab is-hidden" id="btn-grab" type="button" data-i18n="grab">ZOBRAŤ</button>
-    <button class="tbtn hit" id="btn-hit" type="button" data-i18n="hit">ÚDER</button>
+    <button class="tbtn fire" id="btn-fire" type="button" data-i18n="fire">STREĽBA</button>
     <button class="tbtn dash" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
   </div>
 
   <div id="map-overlay" class="map-overlay is-hidden" aria-hidden="true">
     <div class="map-panel">
       <div class="map-head">
-        <strong data-i18n="mapTitle">Taktická mapa</strong>
+        <strong data-i18n="mapTitle">Taktická mapa arény</strong>
         <button class="hud-btn" id="map-close" type="button" data-i18n="mapClose">Zavrieť</button>
       </div>
-      <canvas id="tactical-map" width="960" height="720" aria-label="Taktická mapa mesta"></canvas>
+      <canvas id="tactical-map" width="960" height="600" aria-label="Taktická mapa arény"></canvas>
     </div>
   </div>
 
   <section id="results" class="overlay is-hidden">
-    <div class="panel">
+    <div class="panel glass">
       <p class="kicker" data-i18n="resultsKicker">Koniec kola</p>
-      <h1 id="result-title">Mesto stíchlo</h1>
+      <h1 id="result-title">Aréna stíchla</h1>
       <p class="lead" id="result-body"></p>
-      <button class="pick dobro" id="again" type="button">
-        <strong data-i18n="again">Nová noc</strong>
-        <em data-i18n="againSub">Späť na výber strany</em>
-        <p data-i18n="againHint">Ďalšie kolo začína okamžite po voľbe.</p>
+      <button class="play-cta" id="again" type="button">
+        <strong data-i18n="again">Nové kolo</strong>
+        <em data-i18n="againSub">Späť do menu</em>
       </button>
     </div>
   </section>

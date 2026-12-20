@@ -1,17 +1,20 @@
 # Dobro vs. Zlo
 
-Statický 3D prototyp nočnej mestskej hry pre GitHub Pages (`https://martinvojtus.github.io`).
+Statický 3D prototyp nočnej arény pre GitHub Pages (`https://martinvojtus.github.io`).
 
 Otvor `index.html` cez Pages alebo lokálny static server. Three.js je vo `vendor/`, beh nevyžaduje build.
 
+## Režimy
+
+- **Vlajky (CTF):** 4v4, ukradni súperovu vlajku a vráť ju na vlastný podstavec. Prvý na 3 alebo vyšší stav po 3:00.
+- **Eliminácia (TDM):** 4v4, prvý tím na 20 KO alebo viac zásahov po 3:00.
+
 ## Ovládanie
 
-- Mobil: ľavý joystick, pravá strana otáča kameru, ÚDER / ŠPRINT, ZOBRAŤ len v lúči
-- PC: WASD alebo šípky, myš alebo Q/C kamera, Space úder, Shift šprint, E zobrať, M mapa
-- Gamepad: ľavá páčka pohyb, pravá kamera, A úder, B šprint, X mapa
+- Mobil: ľavý joystick, pravá strana otáča kameru, STREĽBA / ŠPRINT
+- PC: WASD alebo šípky, myš alebo Q/E kamera, klik alebo Space streľba, Shift šprint, M mapa
+- Gamepad: ľavá páčka pohyb, pravá kamera, RT/A streľba, B šprint
 
-Jazyk SK | EN je len na úvodnej obrazovke. Zvuk sa odomkne prvým ťuknutím a dá sa stlmiť tlačidlom 🔊/🔇.
-
-Kolo trvá 3 minúty. Body dávajú len dokončené misijné lúče (+10) a KO súpera (+5).
+Jazyk SK | EN je na úvodnej obrazovke. Zvuk sa odomkne prvým ťuknutím a dá sa stlmiť tlačidlom 🔊/🔇.
 
 Architektúra je rozdelená na stav (`js/state.js`), vstup (`js/input.js`) a simuláciu (`js/sim.js`), aby sa neskôr dal doplniť multiplayer a prihlásenie.

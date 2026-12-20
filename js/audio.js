@@ -102,22 +102,35 @@
       if (!ac || humNodes || muted) return;
       const oscA = ac.createOscillator();
       const oscB = ac.createOscillator();
+      const oscC = ac.createOscillator();
       const filter = ac.createBiquadFilter();
+      const lfo = ac.createOscillator();
+      const lfoGain = ac.createGain();
       const g = ac.createGain();
-      oscA.type = "sine";
+      oscA.type = "sawtooth";
       oscB.type = "triangle";
-      oscA.frequency.value = 58;
-      oscB.frequency.value = 87;
+      oscC.type = "sine";
+      oscA.frequency.value = 46;
+      oscB.frequency.value = 69;
+      oscC.frequency.value = 92;
       filter.type = "lowpass";
-      filter.frequency.value = 180;
-      g.gain.value = 0.018;
+      filter.frequency.value = 220;
+      lfo.type = "sine";
+      lfo.frequency.value = 0.08;
+      lfoGain.gain.value = 40;
+      g.gain.value = 0.016;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
       oscA.connect(filter);
       oscB.connect(filter);
+      oscC.connect(filter);
       filter.connect(g);
       g.connect(master);
       oscA.start();
       oscB.start();
-      humNodes = { oscA: oscA, oscB: oscB, g: g };
+      oscC.start();
+      lfo.start();
+      humNodes = { oscA: oscA, oscB: oscB, oscC: oscC, lfo: lfo, g: g };
     });
   }
 
@@ -125,6 +138,8 @@
     if (!humNodes) return;
     try { humNodes.oscA.stop(); } catch (e) {}
     try { humNodes.oscB.stop(); } catch (e) {}
+    try { humNodes.oscC.stop(); } catch (e) {}
+    try { humNodes.lfo.stop(); } catch (e) {}
     humNodes = null;
   }
 
@@ -142,23 +157,44 @@
     startHum: startHum,
     stopHum: stopHum,
     click: function () { tone(740, 0.06, "triangle", 0.03, 520); },
-    dash: function () { noiseBurst(0.16, 0.045, 300, 1800); tone(180, 0.12, "sawtooth", 0.025, 80); },
-    jump: function () { tone(320, 0.14, "triangle", 0.03, 540); noiseBurst(0.1, 0.02, 600, 2200); },
-    gadget: function () { tone(150, 0.22, "square", 0.028, 70); tone(420, 0.18, "sine", 0.02, 180); },
+    dash: function () { noiseBurst(0.14, 0.05, 280, 1900); tone(210, 0.1, "sawtooth", 0.022, 90); },
+    fire: function (team) {
+      const base = team === "zlo" ? 280 : 420;
+      tone(base, 0.09, "square", 0.028, base * 0.45);
+      tone(base * 1.8, 0.06, "sawtooth", 0.016, base);
+      noiseBurst(0.05, 0.02, 900, 3200);
+    },
+    hit: function () { tone(980, 0.045, "square", 0.03, 420); noiseBurst(0.04, 0.025, 1400, 3800); },
+    melee: function () { noiseBurst(0.1, 0.05, 200, 1600); tone(140, 0.12, "sawtooth", 0.03, 60); },
+    ko: function () {
+      noiseBurst(0.22, 0.06, 80, 1400);
+      tone(180, 0.2, "sawtooth", 0.03, 50);
+    },
+    jumppad: function () {
+      tone(160, 0.22, "sawtooth", 0.03, 720);
+      noiseBurst(0.18, 0.04, 400, 2400);
+    },
+    pickup: function () {
+      tone(660, 0.1, "triangle", 0.03, 990);
+      setTimeout(function () { tone(990, 0.14, "sine", 0.026, 1320); }, 70);
+    },
+    flagStolen: function () {
+      tone(880, 0.12, "square", 0.03, 440);
+      setTimeout(function () { tone(660, 0.16, "square", 0.028, 330); }, 110);
+    },
+    flagCapture: function () {
+      tone(523, 0.14, "triangle", 0.032, 659);
+      setTimeout(function () { tone(659, 0.16, "triangle", 0.03, 784); }, 110);
+      setTimeout(function () { tone(784, 0.24, "sine", 0.034, 1046); }, 220);
+    },
+    jump: function () { tone(320, 0.14, "triangle", 0.03, 540); },
+    gadget: function () { tone(150, 0.22, "square", 0.028, 70); },
     capture: function () { tone(520, 0.18, "sine", 0.035, 180); },
-    punch: function () { noiseBurst(0.08, 0.05, 220, 1600); tone(140, 0.09, "square", 0.03, 70); },
-    hit: function () { noiseBurst(0.1, 0.055, 180, 1200); tone(90, 0.12, "sawtooth", 0.028, 50); },
-    ko: function () { tone(220, 0.16, "triangle", 0.04, 90); setTimeout(function () { tone(140, 0.2, "sine", 0.03, 70); }, 70); },
-    grab: function () { tone(540, 0.1, "triangle", 0.028, 760); },
     score: function () {
       tone(660, 0.12, "triangle", 0.03, 880);
       setTimeout(function () { tone(880, 0.16, "sine", 0.028, 1180); }, 90);
     },
-    complete: function () {
-      tone(523, 0.14, "triangle", 0.03, 659);
-      setTimeout(function () { tone(659, 0.16, "triangle", 0.03, 784); }, 110);
-      setTimeout(function () { tone(784, 0.22, "sine", 0.032, 1046); }, 220);
-    },
+    complete: function () { AudioFX.flagCapture(); },
     start: function () {
       tone(180, 0.2, "sine", 0.035, 240);
       tone(360, 0.28, "triangle", 0.025, 480);
@@ -169,9 +205,9 @@
     alert: function () { tone(880, 0.09, "square", 0.03, 440); },
     footstep: function (sprint) {
       const now = performance.now();
-      if (now - lastStep < (sprint ? 240 : 320)) return;
+      if (now - lastStep < (sprint ? 220 : 300)) return;
       lastStep = now;
-      noiseBurst(0.07, sprint ? 0.028 : 0.02, 180, sprint ? 1400 : 900);
+      noiseBurst(0.06, sprint ? 0.026 : 0.018, 180, sprint ? 1400 : 900);
     },
   };
 
