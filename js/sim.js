@@ -4,31 +4,41 @@
 
   const DVZ = global.DVZ;
   const WORLD = DVZ.WORLD;
+  const MOVE = DVZ.MOVE;
 
   const SPAWNS = {
     dobro: [
-      { x: 300, y: 1180 },
-      { x: 360, y: 1220 },
-      { x: 250, y: 1260 },
-      { x: 420, y: 1160 },
+      { x: 48, y: 768 },
+      { x: 288, y: 768 },
+      { x: 48, y: 588 },
+      { x: 288, y: 588 },
     ],
     zlo: [
-      { x: 1760, y: 620 },
-      { x: 1880, y: 700 },
-      { x: 1640, y: 780 },
-      { x: 1980, y: 540 },
+      { x: 1248, y: 408 },
+      { x: 1008, y: 408 },
+      { x: 1248, y: 588 },
+      { x: 1488, y: 408 },
     ],
   };
 
   const OBJ_TYPES = {
-    vault: { name: "Trezor", r: 28, hold: 2.8 },
-    beacon: { name: "Maják chaosu", r: 26, hold: 2.4 },
-    zone: { name: "Mestská zóna", r: 54, hold: 0 },
-    intercept: { name: "Kuriér", r: 24, hold: 1.6 },
+    vault: { r: 7.5, hold: 2.8 },
+    beacon: { r: 7, hold: 2.4 },
+    zone: { r: 14, hold: 0 },
+    intercept: { r: 6.5, hold: 1.6 },
   };
 
+  function t(key, vars) {
+    return DVZ.I18n ? DVZ.I18n.t(key, vars) : key;
+  }
+
+  function districtLabel(x, y) {
+    const d = DVZ.districtAt(x, y);
+    return DVZ.I18n ? DVZ.I18n.districtName(d.id) : d.name;
+  }
+
   function startRound(state, team) {
-    const city = state.city || DVZ.generateCity(0x51f15e);
+    const city = DVZ.generateCity(0x51f15e);
     state.city = city;
     state.phase = "play";
     state.time = 0;
@@ -45,9 +55,14 @@
     state.spawnTimer = 0;
     state.winner = null;
     state.actors = [];
+    state.tipT = 8.5;
+    state.tipOpen = true;
+    state.activeObjId = null;
+    state.nearObjId = null;
+    state.alerted = false;
 
-    const namesD = ["Ty", "Mira", "Holt", "Vesper"];
-    const namesZ = ["Ty", "Nox", "Kite", "Rook"];
+    const namesD = [t("you"), "Mira", "Holt", "Vesper"];
+    const namesZ = [t("you"), "Nox", "Kite", "Rook"];
     for (let i = 0; i < 4; i++) {
       const d = SPAWNS.dobro[i];
       const spot = DVZ.findOpenSpot(city, d.x, d.y);
@@ -55,7 +70,7 @@
         id: i + 1,
         team: "dobro",
         isPlayer: team === "dobro" && i === 0,
-        name: team === "dobro" && i === 0 ? "Ty" : namesD[i],
+        name: team === "dobro" && i === 0 ? t("you") : namesD[i],
         x: spot.x,
         y: spot.y,
         patrolI: i * 3,
@@ -68,7 +83,7 @@
         id: i + 5,
         team: "zlo",
         isPlayer: team === "zlo" && i === 0,
-        name: team === "zlo" && i === 0 ? "Ty" : namesZ[i],
+        name: team === "zlo" && i === 0 ? t("you") : namesZ[i],
         x: spot.x,
         y: spot.y,
         patrolI: i * 4 + 2,
@@ -76,17 +91,18 @@
     }
     state.playerId = team === "dobro" ? 1 : 5;
     const player = getPlayer(state);
+    player.z = DVZ.groundHeight(city, player.x, player.y);
     state.camera.x = player.x;
     state.camera.y = player.y;
     state.camera.yaw = Math.PI / 2 - (player.angle || 0);
-    state.camera.pitch = 0.28;
+    state.camera.pitch = 0.30;
     state.camera.lookHold = 0;
     spawnObjective(state, "vault");
     spawnObjective(state, "beacon");
     spawnObjective(state, "zone");
     spawnObjective(state, "intercept");
-    DVZ.pushFeed(state, "Nočná hliadka začína. Mesto nespí.", "info");
-    DVZ.AudioFX.start(state.muted);
+    DVZ.pushFeed(state, t("feedStart"), "info");
+    DVZ.AudioFX.start();
   }
 
   function getPlayer(state) {
@@ -98,30 +114,87 @@
 
   function spawnObjective(state, forceType) {
     const city = state.city;
+    const player = state.actors.length ? getPlayer(state) : { x: WORLD.w * 0.5, y: WORLD.h * 0.35 };
     const types = ["vault", "beacon", "zone", "intercept"];
     const type = forceType || types[Math.floor(Math.random() * types.length)];
-    const districts = ["centrum", "pristav", "priemysel", "park", "namestie", "policia", "nemocnica"];
-    const district = districts[Math.floor(Math.random() * districts.length)];
-    const road = DVZ.randomRoadPoint(city, Math.random, district);
-    const spot = DVZ.findOpenSpot(city, road.x + (Math.random() - 0.5) * 40, road.y + (Math.random() - 0.5) * 40);
+    const nearby = city.waypoints
+      .map(function (p) { return { p: p, d: DVZ.dist(player, p) }; })
+      .filter(function (it) { return it.d > 48 && it.d < 210; })
+      .sort(function (a, b) { return a.d - b.d; });
+    let spot = null;
+    for (let i = 0; i < nearby.length; i++) {
+      const cand = DVZ.findOpenSpot(city, nearby[i].p.x, nearby[i].p.y);
+      if (!DVZ.blocked(city, cand.x, cand.y, 1.2)) {
+        spot = cand;
+        break;
+      }
+    }
+    if (!spot) {
+      const road = DVZ.randomRoadPoint(city, Math.random);
+      spot = DVZ.findOpenSpot(city, road.x, road.y);
+    }
     const meta = OBJ_TYPES[type];
     state.objectives.push({
       id: state.nextObjId++,
       type: type,
-      name: meta.name,
+      name: DVZ.I18n ? DVZ.I18n.objName(type) : type,
       x: spot.x,
       y: spot.y,
       r: meta.r,
       hold: meta.hold,
       progress: 0,
-      district: DVZ.districtAt(spot.x, spot.y).name,
+      district: districtLabel(spot.x, spot.y),
+      districtId: DVZ.districtAt(spot.x, spot.y).id,
       active: type === "zone",
       armed: false,
-      owner: type === "zone" ? null : null,
+      owner: null,
       ttl: type === "zone" ? 55 : 42,
       tick: 0,
       courierAngle: Math.random() * Math.PI * 2,
     });
+  }
+
+  function pickActiveObjective(state) {
+    const p = getPlayer(state);
+    let best = null;
+    let bestScore = -1e9;
+    state.objectives.forEach(function (o) {
+      let desire = 0;
+      if (state.playerTeam === "zlo") {
+        if (o.type === "vault") desire = 3.2;
+        if (o.type === "beacon" && !o.active) desire = 2.8;
+        if (o.type === "intercept") desire = 2.3;
+        if (o.type === "zone") desire = 1.4;
+      } else {
+        if (o.type === "vault" && o.armed) desire = 3.4;
+        if (o.type === "beacon" && o.active) desire = 3.3;
+        if (o.type === "intercept") desire = 2.5;
+        if (o.type === "zone") desire = 2.1;
+        if (o.type === "vault") desire = 1.2;
+        if (o.type === "beacon") desire = 1.1;
+      }
+      if (!desire) return;
+      const score = desire * 180 - DVZ.dist(p, o);
+      if (score > bestScore) {
+        bestScore = score;
+        best = o;
+      }
+    });
+    return best || state.objectives[0] || null;
+  }
+
+  function objectiveTask(state, o) {
+    if (!o) return t("taskZone");
+    if (state.playerTeam === "zlo") {
+      if (o.type === "vault") return t("taskVaultZlo");
+      if (o.type === "beacon") return t("taskBeaconZlo");
+      if (o.type === "intercept") return t("taskInterceptZlo");
+      return t("taskZone");
+    }
+    if (o.type === "vault") return o.armed ? t("taskVaultDobro") : t("taskVaultDobroWait");
+    if (o.type === "beacon") return o.active ? t("taskBeaconDobro") : t("taskBeaconDobroWait");
+    if (o.type === "intercept") return t("taskInterceptDobro");
+    return t("taskZone");
   }
 
   function step(state, input, dt) {
@@ -129,6 +202,10 @@
     state.time += dt;
     state.roundLeft = Math.max(0, state.roundLeft - dt);
     state.spawnTimer -= dt;
+    if (state.tipOpen) {
+      state.tipT -= dt;
+      if (state.tipT <= 0) state.tipOpen = false;
+    }
     if (state.feed) {
       for (let i = state.feed.length - 1; i >= 0; i--) {
         state.feed[i].t -= dt;
@@ -139,6 +216,8 @@
       state.ping.t -= dt;
       if (state.ping.t <= 0) state.ping = null;
     }
+
+    DVZ.updateCars(state.city, dt);
 
     const livingObjs = state.objectives.filter(function (o) { return o.ttl > 0; });
     state.objectives = livingObjs;
@@ -152,7 +231,31 @@
     updateFx(state, dt);
     updateCamera(state, input, dt);
 
+    const active = pickActiveObjective(state);
+    state.activeObjId = active ? active.id : null;
+    const p = getPlayer(state);
+    const near = nearestObjective(state, p, 16);
+    if (near && state.nearObjId !== near.id) {
+      state.nearObjId = near.id;
+      if (!state.muted) DVZ.AudioFX.arrive();
+    } else if (!near) {
+      state.nearObjId = null;
+    }
+
     if (state.roundLeft <= 0) endRound(state);
+  }
+
+  function nearestObjective(state, p, range) {
+    let best = null;
+    let bd = range;
+    state.objectives.forEach(function (o) {
+      const d = DVZ.dist(p, o);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    });
+    return best;
   }
 
   function endRound(state) {
@@ -160,7 +263,7 @@
     if (state.score.dobro > state.score.zlo) state.winner = "dobro";
     else if (state.score.zlo > state.score.dobro) state.winner = "zlo";
     else state.winner = "draw";
-    DVZ.pushFeed(state, "Kolo skončilo.", "info");
+    DVZ.pushFeed(state, t("feedEnd"), "info");
   }
 
   function updateCamera(state, input, dt) {
@@ -181,6 +284,13 @@
         state.camera.yaw += diff * Math.min(1, 3.2 * dt);
       }
     }
+  }
+
+  function approach(cur, target, rate, dt) {
+    const d = target - cur;
+    const step = rate * dt;
+    if (Math.abs(d) <= step) return target;
+    return cur + Math.sign(d) * step;
   }
 
   function updateActors(state, input, dt) {
@@ -210,13 +320,9 @@
       let wantAction = false;
 
       if (a.isPlayer) {
-        const yaw = state.camera.yaw;
-        const fx = Math.sin(yaw);
-        const fy = Math.cos(yaw);
-        const rx = Math.cos(yaw);
-        const ry = -Math.sin(yaw);
-        mx = input.moveX * rx + (-input.moveY) * fx;
-        my = input.moveX * ry + (-input.moveY) * fy;
+        const basis = DVZ.cameraBasis(state.camera.yaw);
+        mx = input.moveX * basis.rx + (-input.moveY) * basis.fx;
+        my = input.moveX * basis.ry + (-input.moveY) * basis.fy;
         wantDash = input.dashPressed;
         wantJump = input.jumpPressed;
         wantGadget = input.gadgetPressed;
@@ -242,15 +348,15 @@
         a.dashT = 0.22;
         a.dashCd = 2.6;
         a.stamina -= 18;
-        if (a.isPlayer) DVZ.AudioFX.dash(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.dash();
         burst(state, a.x, a.y, a.team === "dobro" ? "#5ce1ff" : "#ff4d6d", 8);
       }
       if (wantJump && a.jumpCd <= 0 && a.grounded) {
         a.jumpT = 0.42;
         a.jumpCd = 2.8;
-        a.vz = a.isPlayer ? 118 : 86;
+        a.vz = a.isPlayer ? 6.6 : 5.4;
         a.grounded = false;
-        if (a.isPlayer) DVZ.AudioFX.jump(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.jump();
         burst(state, a.x, a.y, "#f4d27a", 6);
       }
       if (wantGadget && a.gadgetCd <= 0) {
@@ -258,32 +364,43 @@
       }
 
       const moving = Math.hypot(mx, my) > 0.08;
-      if (moving) a.angle = Math.atan2(my, mx);
-      let speed = 148;
-      if (a.dashT > 0) speed = 340;
-      else if (a.jumpT > 0) speed = 260;
-      else if (a.smokeT > 0) speed = 176;
-      if (moving && a.dashT <= 0) a.stamina = Math.min(100, a.stamina + 8 * dt);
-      else a.stamina = Math.min(100, a.stamina + 16 * dt);
+      if (moving) {
+        const targetAng = Math.atan2(my, mx);
+        let diff = targetAng - a.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        a.angle += diff * Math.min(1, MOVE.turn * dt);
+      }
 
-      let vx = 0;
-      let vy = 0;
+      let speed = MOVE.run;
+      if (a.dashT > 0) speed = MOVE.dash;
+      else if (a.jumpT > 0) speed = MOVE.jump;
+      else if (a.smokeT > 0) speed = MOVE.smoke;
+      else if (a.isPlayer && input.dash && a.stamina > 4) {
+        speed = MOVE.sprint;
+        a.stamina = Math.max(0, a.stamina - 18 * dt);
+      }
+      if (moving && a.dashT <= 0 && !(a.isPlayer && input.dash)) a.stamina = Math.min(100, a.stamina + 8 * dt);
+      else if (!moving) a.stamina = Math.min(100, a.stamina + 16 * dt);
+
+      let tx = 0;
+      let ty = 0;
       if (moving) {
         const mag = Math.min(1, Math.hypot(mx, my));
-        vx = (mx / (Math.hypot(mx, my) || 1)) * speed * mag;
-        vy = (my / (Math.hypot(mx, my) || 1)) * speed * mag;
+        tx = (mx / (Math.hypot(mx, my) || 1)) * speed * mag;
+        ty = (my / (Math.hypot(mx, my) || 1)) * speed * mag;
       } else if (a.dashT > 0 || a.jumpT > 0) {
-        vx = Math.cos(a.angle) * speed;
-        vy = Math.sin(a.angle) * speed;
+        tx = Math.cos(a.angle) * speed;
+        ty = Math.sin(a.angle) * speed;
       }
-      a.vx = vx;
-      a.vy = vy;
-      if (a.isPlayer) DVZ.resolveMove3(state.city, a, a.x + vx * dt, a.y + vy * dt);
-      else DVZ.resolveMove(state.city, a, a.x + vx * dt, a.y + vy * dt);
+      const rate = moving || a.dashT > 0 ? MOVE.accel : MOVE.brake;
+      a.vx = approach(a.vx, tx, rate, dt);
+      a.vy = approach(a.vy, ty, rate, dt);
+      DVZ.resolveMove3(state.city, a, a.x + a.vx * dt, a.y + a.vy * dt);
 
-      a.vz -= 260 * dt;
+      a.vz -= 18 * dt;
       a.z += a.vz * dt;
-      const support = a.isPlayer ? DVZ.supportHeight(state.city, a.x, a.y) : 0;
+      const support = DVZ.supportHeight(state.city, a.x, a.y, a.z);
       if (a.z <= support) {
         a.z = support;
         a.vz = 0;
@@ -292,9 +409,26 @@
         a.grounded = false;
       }
 
+      if (a.isPlayer && a.grounded && Math.hypot(a.vx, a.vy) > 1.1 && !state.muted) {
+        DVZ.AudioFX.footstep(speed >= MOVE.sprint - 0.1);
+      }
+
       a.acting = !!wantAction;
       handleAction(state, a, wantAction, dt);
       handleCapture(state, a, wantAction, dt);
+    }
+
+    const player = getPlayer(state);
+    let threat = false;
+    state.actors.forEach(function (o) {
+      if (o.team === player.team || o.captured) return;
+      if (DVZ.dist(player, o) < 28) threat = true;
+    });
+    if (threat && !state.alerted) {
+      state.alerted = true;
+      if (!state.muted) DVZ.AudioFX.alert();
+    } else if (!threat) {
+      state.alerted = false;
     }
   }
 
@@ -304,25 +438,27 @@
     const spot = DVZ.findOpenSpot(state.city, p.x, p.y);
     a.x = spot.x;
     a.y = spot.y;
-    a.z = 0;
+    a.z = DVZ.groundHeight(state.city, a.x, a.y);
     a.vz = 0;
+    a.vx = 0;
+    a.vy = 0;
     a.grounded = true;
     a.captured = false;
     a.capture = 0;
     a.hp = 100;
     a.stunT = 0;
     a.smokeT = 0;
-    DVZ.pushFeed(state, a.name + " sa vracia do ulíc.", a.team);
+    DVZ.pushFeed(state, t("feedRespawn", { name: a.name }), a.team);
   }
 
   function useGadget(state, a) {
     a.gadgetCd = 8;
-    if (a.isPlayer) DVZ.AudioFX.gadget(state.muted);
+    if (a.isPlayer && !state.muted) DVZ.AudioFX.gadget();
     if (a.team === "dobro") {
-      state.pulses.push({ x: a.x, y: a.y, r: 8, life: 0.45, max: 118 });
+      state.pulses.push({ x: a.x, y: a.y, r: 2, life: 0.45, max: 28 });
       for (let i = 0; i < state.actors.length; i++) {
         const o = state.actors[i];
-        if (o.team === "zlo" && !o.captured && DVZ.dist(a, o) < 118) {
+        if (o.team === "zlo" && !o.captured && DVZ.dist(a, o) < 28) {
           o.stunT = 1.35;
           o.capture += 0.25;
         }
@@ -330,7 +466,7 @@
       burst(state, a.x, a.y, "#5ce1ff", 16);
     } else {
       a.smokeT = 2.4;
-      state.smokes.push({ x: a.x, y: a.y, r: 70, life: 3.2 });
+      state.smokes.push({ x: a.x, y: a.y, r: 16, life: 3.2 });
       burst(state, a.x, a.y, "#c084fc", 14);
     }
   }
@@ -345,29 +481,34 @@
     for (let i = 0; i < state.objectives.length; i++) {
       const o = state.objectives[i];
       const d = DVZ.dist(a, o);
-      if (d < o.r + 18 && d < best) {
+      if (d < o.r + 3.2 && d < best) {
         best = d;
         nearest = o;
       }
     }
     if (!nearest) return;
+    a.interactT += dt;
+    if (a.isPlayer && !state.muted && Math.floor(a.interactT * 4) !== Math.floor((a.interactT - dt) * 4)) {
+      DVZ.AudioFX.tick();
+    }
 
     if (nearest.type === "vault" && a.team === "zlo") {
       nearest.progress += dt / nearest.hold;
       nearest.armed = true;
       if (nearest.progress >= 1) {
-        DVZ.addScore(state, "zlo", 25, "vykradnutý trezor v " + nearest.district);
+        DVZ.addScore(state, "zlo", 25, t("scoreVault", { district: nearest.district }));
         a.wanted = 8;
         a.scoreFlash = 0.6;
         nearest.ttl = 0;
-        if (a.isPlayer) DVZ.AudioFX.score(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.complete();
       }
     } else if (nearest.type === "vault" && a.team === "dobro" && nearest.armed) {
       nearest.progress = Math.max(0, nearest.progress - dt / 1.6);
       if (nearest.progress <= 0) {
         nearest.armed = false;
-        DVZ.addScore(state, "dobro", 12, "zastavená lúpež");
+        DVZ.addScore(state, "dobro", 12, t("scoreStopHeist"));
         nearest.ttl = 0;
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.complete();
       }
     } else if (nearest.type === "beacon" && a.team === "zlo" && !nearest.active) {
       nearest.progress += dt / nearest.hold;
@@ -375,28 +516,28 @@
         nearest.active = true;
         nearest.progress = 0;
         nearest.ttl = 28;
-        DVZ.addScore(state, "zlo", 15, "maják chaosu v " + nearest.district);
+        DVZ.addScore(state, "zlo", 15, t("scoreBeaconOn", { district: nearest.district }));
         a.wanted = 7;
-        if (a.isPlayer) DVZ.AudioFX.score(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.complete();
       }
     } else if (nearest.type === "beacon" && a.team === "dobro" && nearest.active) {
       nearest.progress += dt / nearest.hold;
       if (nearest.progress >= 1) {
-        DVZ.addScore(state, "dobro", 18, "zneškodnený maják");
+        DVZ.addScore(state, "dobro", 18, t("scoreBeaconOff"));
         nearest.ttl = 0;
-        if (a.isPlayer) DVZ.AudioFX.score(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.complete();
       }
     } else if (nearest.type === "intercept" && a.team === "dobro") {
       nearest.progress += dt / nearest.hold;
       if (nearest.progress >= 1) {
-        DVZ.addScore(state, "dobro", 16, "zadržaný kuriér");
+        DVZ.addScore(state, "dobro", 16, t("scoreCourierCaught"));
         nearest.ttl = 0;
-        if (a.isPlayer) DVZ.AudioFX.score(state.muted);
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.complete();
       }
     } else if (nearest.type === "intercept" && a.team === "zlo") {
       nearest.progress += dt / 2.2;
       if (nearest.progress >= 1) {
-        DVZ.addScore(state, "zlo", 14, "kuriér unikol s lupom");
+        DVZ.addScore(state, "zlo", 14, t("scoreCourierGone"));
         nearest.ttl = 0;
       }
     }
@@ -405,7 +546,7 @@
   function handleCapture(state, a, holding, dt) {
     if (a.team !== "dobro" || a.captured) return;
     let target = null;
-    let best = 34;
+    let best = 3.4;
     for (let i = 0; i < state.actors.length; i++) {
       const o = state.actors[i];
       if (o.team !== "zlo" || o.captured || o.smokeT > 0) continue;
@@ -416,14 +557,14 @@
       }
     }
     if (!target) return;
-    if (holding || a.stunT === 0 && target.stunT > 0) {
+    if (holding || (a.stunT === 0 && target.stunT > 0)) {
       target.capture += dt * (target.stunT > 0 ? 1.3 : 0.85);
       if (target.capture >= 1) {
         target.captured = true;
         target.respawnT = 5.5;
         target.capture = 0;
-        DVZ.addScore(state, "dobro", 20, "zadržaný " + target.name);
-        if (a.isPlayer) DVZ.AudioFX.capture(state.muted);
+        DVZ.addScore(state, "dobro", 20, t("scoreCapture", { name: target.name }));
+        if (a.isPlayer && !state.muted) DVZ.AudioFX.capture();
       }
     } else {
       target.capture = Math.max(0, target.capture - dt * 0.4);
@@ -433,7 +574,6 @@
   function think(state, a, dt) {
     a.aiTimer -= dt;
     const enemies = state.actors.filter(function (o) { return o.team !== a.team && !o.captured; });
-    const allies = state.actors.filter(function (o) { return o.team === a.team && o.id !== a.id && !o.captured; });
     let nearestEnemy = null;
     let enemyD = 9999;
     enemies.forEach(function (e) {
@@ -447,24 +587,24 @@
 
     const out = { mx: 0, my: 0, dash: false, jump: false, gadget: false, action: false };
 
-    if (a.team === "zlo" && nearestEnemy && enemyD < 150) {
+    if (a.team === "zlo" && nearestEnemy && enemyD < 36) {
       a.aiState = "flee";
       const ang = Math.atan2(a.y - nearestEnemy.y, a.x - nearestEnemy.x);
       out.mx = Math.cos(ang);
       out.my = Math.sin(ang);
-      if (enemyD < 90 && a.gadgetCd <= 0) out.gadget = true;
-      if (enemyD < 120 && a.dashCd <= 0) out.dash = true;
+      if (enemyD < 22 && a.gadgetCd <= 0) out.gadget = true;
+      if (enemyD < 28 && a.dashCd <= 0) out.dash = true;
       steer(state, a, out);
       return out;
     }
 
-    if (a.team === "dobro" && nearestEnemy && enemyD < 210) {
+    if (a.team === "dobro" && nearestEnemy && enemyD < 48) {
       a.aiState = "chase";
       out.mx = (nearestEnemy.x - a.x) / enemyD;
       out.my = (nearestEnemy.y - a.y) / enemyD;
-      out.action = enemyD < 36;
-      if (enemyD < 130 && a.gadgetCd <= 0) out.gadget = true;
-      if (enemyD > 80 && a.dashCd <= 0) out.dash = true;
+      out.action = enemyD < 3.6;
+      if (enemyD < 30 && a.gadgetCd <= 0) out.gadget = true;
+      if (enemyD > 18 && a.dashCd <= 0) out.dash = true;
       steer(state, a, out);
       return out;
     }
@@ -473,12 +613,12 @@
     if (obj) {
       a.aiState = "objective";
       const d = DVZ.dist(a, obj);
-      if (d > 8) {
+      if (d > 1.6) {
         out.mx = (obj.x - a.x) / d;
         out.my = (obj.y - a.y) / d;
       }
-      out.action = d < obj.r + 12;
-      if (d > 160 && a.jumpCd <= 0 && Math.random() < 0.01) out.jump = true;
+      out.action = d < obj.r + 2.4;
+      if (d > 40 && a.jumpCd <= 0 && Math.random() < 0.01) out.jump = true;
       steer(state, a, out);
       return out;
     }
@@ -487,7 +627,7 @@
     const wps = state.city.waypoints;
     const wp = wps[a.patrolI % wps.length];
     const d = DVZ.dist(a, wp);
-    if (d < 28) a.patrolI = (a.patrolI + 3 + (a.id % 5)) % wps.length;
+    if (d < 6) a.patrolI = (a.patrolI + 3 + (a.id % 5)) % wps.length;
     else {
       out.mx = (wp.x - a.x) / d;
       out.my = (wp.y - a.y) / d;
@@ -515,7 +655,7 @@
       }
       if (!desire) return;
       const d = DVZ.dist(a, o);
-      const score = desire * 200 - d;
+      const score = desire * 80 - d;
       if (score > bestScore) {
         bestScore = score;
         best = o;
@@ -525,16 +665,16 @@
   }
 
   function steer(state, a, out) {
-    const look = 28;
+    const look = 6.5;
     const nx = a.x + out.mx * look;
     const ny = a.y + out.my * look;
-    if (DVZ.blocked(state.city, nx, ny, a.radius + 2)) {
+    if (DVZ.blocked(state.city, nx, ny, a.radius + 0.3)) {
       const left = { mx: -out.my, my: out.mx };
       const right = { mx: out.my, my: -out.mx };
-      if (!DVZ.blocked(state.city, a.x + left.mx * look, a.y + left.my * look, a.radius + 2)) {
+      if (!DVZ.blocked(state.city, a.x + left.mx * look, a.y + left.my * look, a.radius + 0.3)) {
         out.mx = left.mx;
         out.my = left.my;
-      } else if (!DVZ.blocked(state.city, a.x + right.mx * look, a.y + right.my * look, a.radius + 2)) {
+      } else if (!DVZ.blocked(state.city, a.x + right.mx * look, a.y + right.my * look, a.radius + 0.3)) {
         out.mx = right.mx;
         out.my = right.my;
       } else {
@@ -549,11 +689,13 @@
     for (let i = 0; i < state.objectives.length; i++) {
       const o = state.objectives[i];
       o.ttl -= dt;
+      o.district = districtLabel(o.x, o.y);
+      o.name = DVZ.I18n ? DVZ.I18n.objName(o.type) : o.name;
       if (o.type === "intercept") {
         o.courierAngle += dt * 0.7;
-        const nx = o.x + Math.cos(o.courierAngle) * 18 * dt * 8;
-        const ny = o.y + Math.sin(o.courierAngle * 0.8) * 18 * dt * 8;
-        if (!DVZ.blocked(state.city, nx, ny, 12)) {
+        const nx = o.x + Math.cos(o.courierAngle) * 4.2 * dt * 8;
+        const ny = o.y + Math.sin(o.courierAngle * 0.8) * 4.2 * dt * 8;
+        if (!DVZ.blocked(state.city, nx, ny, 1.4)) {
           o.x = nx;
           o.y = ny;
         } else {
@@ -564,7 +706,7 @@
         o.tick += dt;
         if (o.tick >= 4) {
           o.tick = 0;
-          DVZ.addScore(state, "zlo", 2, "chaos v " + o.district);
+          DVZ.addScore(state, "zlo", 2, t("scoreChaos", { district: o.district }));
         }
       }
       if (o.type === "zone") {
@@ -582,13 +724,13 @@
         o.tick += dt;
         if (o.owner && o.tick >= 2) {
           o.tick = 0;
-          DVZ.addScore(state, o.owner, 1, "kontrola zóny");
+          DVZ.addScore(state, o.owner, 1, t("scoreZone"));
         }
       }
       if (o.type === "vault" && o.armed) {
         let guarded = false;
         state.actors.forEach(function (a) {
-          if (a.team === "zlo" && !a.captured && DVZ.dist(a, o) < o.r + 16) guarded = true;
+          if (a.team === "zlo" && !a.captured && DVZ.dist(a, o) < o.r + 3) guarded = true;
         });
         if (!guarded) o.progress = Math.max(0, o.progress - dt * 0.25);
       }
@@ -598,7 +740,7 @@
   function burst(state, x, y, color, n) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2;
-      const s = 40 + Math.random() * 90;
+      const s = 6 + Math.random() * 10;
       state.particles.push({
         x: x, y: y,
         vx: Math.cos(a) * s,
@@ -634,13 +776,13 @@
 
   function attractStep(state, dt) {
     state.attract.t += dt;
-    state.attract.x = 1800 + Math.cos(state.attract.t * 0.07) * 980;
-    state.attract.y = 1200 + Math.sin(state.attract.t * 0.05) * 820;
+    state.attract.x = 1260 + Math.cos(state.attract.t * 0.07) * 620;
+    state.attract.y = 820 + Math.sin(state.attract.t * 0.05) * 480;
     state.camera.x += (state.attract.x - state.camera.x) * Math.min(1, 1.6 * dt);
     state.camera.y += (state.attract.y - state.camera.y) * Math.min(1, 1.6 * dt);
     state.camera.yaw = state.attract.t * 0.08;
     state.camera.pitch = 0.72;
-    state.camera.dist = 460;
+    state.camera.dist = 280;
     state.time += dt;
   }
 
@@ -649,6 +791,10 @@
     step: step,
     attractStep: attractStep,
     getPlayer: getPlayer,
+    pickActiveObjective: pickActiveObjective,
+    objectiveTask: objectiveTask,
+    nearestObjective: nearestObjective,
     OBJ_TYPES: OBJ_TYPES,
+    SPAWNS: SPAWNS,
   };
 })(window);

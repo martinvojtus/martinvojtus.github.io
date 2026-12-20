@@ -1,15 +1,16 @@
-/* Lightweight stylized-realistic humanoid rigs for Dobro and Zlo. */
+/* Lightweight stylized-realistic humanoid rigs. Local y = 0 is the boot soles. */
 (function (global) {
   "use strict";
 
   const DVZ = global.DVZ;
+  const RIG_SCALE = 0.74;
 
   function mat(color, extras) {
     const THREE = global.THREE;
     return new THREE.MeshLambertMaterial(Object.assign({
       color: color,
       emissive: color,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.48,
     }, extras || {}));
   }
 
@@ -92,8 +93,8 @@
   function makeDobro() {
     const THREE = global.THREE;
     const g = new THREE.Group();
-    const suit = mat(0x2a313c);
-    const armor = mat(0x3d4858);
+    const suit = mat(0x3d4a5c);
+    const armor = mat(0x5a6b80);
     const gold = mat(0xc9a24a, { emissive: 0x5a4310, emissiveIntensity: 0.25 });
     const cyan = glow(0x8be7ff);
     const dark = mat(0x14181f);
@@ -143,8 +144,8 @@
   function makeZlo() {
     const THREE = global.THREE;
     const g = new THREE.Group();
-    const coat = mat(0x1c1d24);
-    const armor = mat(0x2c262c);
+    const coat = mat(0x3a3140);
+    const armor = mat(0x534656);
     const crimson = mat(0x7a2030, { emissive: 0x4a1018, emissiveIntensity: 0.3 });
     const violet = glow(0xb48cff);
     const eyes = glow(0xff3b4e);
@@ -194,15 +195,32 @@
     return g;
   }
 
+  function plantFeet(g) {
+    const THREE = global.THREE;
+    const cape = g.userData.rig && g.userData.rig.cape;
+    if (cape) cape.visible = false;
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g);
+    const dy = -box.min.y;
+    if (cape) cape.visible = true;
+    if (!isFinite(dy)) return 0;
+    for (let i = 0; i < g.children.length; i++) {
+      g.children[i].position.y += dy;
+    }
+    g.userData.footLift = dy;
+    return dy;
+  }
+
   function create(actor) {
     const g = actor.team === "dobro" ? makeDobro() : makeZlo();
-    g.scale.setScalar(3.05);
+    plantFeet(g);
+    g.scale.setScalar(RIG_SCALE);
     const THREE = global.THREE;
     const ring = mesh(
-      new THREE.TorusGeometry(0.55, 0.035, 6, 16),
+      new THREE.TorusGeometry(0.42, 0.028, 6, 16),
       glow(actor.team === "dobro" ? 0xf4d27a : 0xc084fc),
       0,
-      0.04,
+      0.03,
       0
     );
     ring.rotation.x = Math.PI / 2;
@@ -210,6 +228,7 @@
     g.add(ring);
     g.userData.ring = ring;
     g.userData.phase = Math.random() * 10;
+    g.userData.scale = RIG_SCALE;
     return g;
   }
 
@@ -217,16 +236,17 @@
     const rig = mesh.userData.rig;
     if (!rig) return;
     const speed = Math.hypot(actor.vx || 0, actor.vy || 0);
-    const moving = speed > 12;
-    const sprint = actor.dashT > 0 || speed > 220;
+    const moving = speed > 0.35;
+    const sprint = actor.dashT > 0 || speed > 8.2;
     const air = !actor.grounded || actor.jumpT > 0;
     const acting = !!actor.acting;
-    mesh.userData.phase += moving ? 0.18 + speed * 0.0007 : 0.04;
+    mesh.userData.phase += moving ? 0.22 + speed * 0.04 : 0.04;
     const p = mesh.userData.phase;
     const swing = moving ? Math.sin(p) * (sprint ? 0.85 : 0.62) : Math.sin(time * 1.6) * 0.06;
     const breath = Math.sin(time * 2.1) * 0.015;
+    const lift = mesh.userData.footLift || 0;
 
-    rig.torso.position.y = 1.18 + breath;
+    rig.torso.position.y = 1.18 + lift + breath;
     rig.torso.rotation.x = air ? -0.12 : sprint ? 0.28 : moving ? 0.14 : 0.02;
     rig.head.rotation.x = air ? -0.08 : sprint ? 0.1 : 0;
 
@@ -269,5 +289,12 @@
     }
   }
 
-  DVZ.Characters = { create: create, animate: animate };
+  function soleY(mesh) {
+    const THREE = global.THREE;
+    mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(mesh);
+    return box.min.y;
+  }
+
+  DVZ.Characters = { create: create, animate: animate, soleY: soleY, RIG_SCALE: RIG_SCALE };
 })(window);
