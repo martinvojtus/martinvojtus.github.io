@@ -7,20 +7,74 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Dobro vs. Zlo">
   <meta name="theme-color" content="#05070d">
-  <meta name="description" content="Nočná aréna. Dobro vs. Zlo. Vlajky a eliminácia.">
-  <title>Dobro vs. Zlo — Nočná aréna</title>
-  <link rel="icon" type="image/png" href="favicon.png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="description" content="Nočný 2D labyrint. Dobro vs. Zlo. Vlajky a eliminácia.">
+  <title>Dobro vs. Zlo — Nočný labyrint</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
   <link rel="stylesheet" href="css/game.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Nočná 3D aréna"></canvas>
+  <div id="app">
+    <header id="hud" class="hud">
+      <div class="scorebox">
+        <span data-i18n="scoreDobro">DOBRO</span>
+        <b class="d" id="score-dobro">0</b>
+        <span class="vs-mini">vs</span>
+        <b class="z" id="score-zlo">0</b>
+        <span data-i18n="scoreZlo">ZLO</span>
+      </div>
+      <div class="timerbox" id="timer">3:00</div>
+      <div class="vitals" aria-hidden="true">
+        <div class="hpbar"><i id="hp"></i></div>
+        <div class="shieldbar"><i id="shield"></i></div>
+      </div>
+      <div class="mode-badge" id="mode-badge" data-i18n="modeCtfShort">CTF</div>
+      <div class="flagbox" id="flagbox" aria-hidden="true">
+        <span class="flag-ico dobro" id="flag-dobro">⚑</span>
+        <span class="flag-ico zlo" id="flag-zlo">⚑</span>
+      </div>
+      <div class="top-right">
+        <button class="hud-btn mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
+        <button class="hud-btn" id="menu-btn" type="button" data-i18n="menuBtn">MENU</button>
+      </div>
+    </header>
+
+    <main id="arena">
+      <canvas id="game" aria-label="2D labyrintová aréna"></canvas>
+      <div id="toast" class="toast" aria-live="polite"></div>
+      <div id="banner" class="banner" aria-live="polite"></div>
+      <div id="warp-flash" class="warp-flash" aria-hidden="true"></div>
+    </main>
+
+    <div id="keybinds" class="keybinds" data-i18n="hintPc">WASD / šípky pohyb · Space / J streľba · Shift / K šprint</div>
+
+    <section id="controls" class="controls">
+      <div id="dpad" class="dpad" aria-label="Pohyb">
+        <button class="dbtn up" type="button" data-dir="up" aria-label="Hore">▲</button>
+        <button class="dbtn left" type="button" data-dir="left" aria-label="Vľavo">◀</button>
+        <button class="dbtn right" type="button" data-dir="right" aria-label="Vpravo">▶</button>
+        <button class="dbtn down" type="button" data-dir="down" aria-label="Dole">▼</button>
+      </div>
+      <div class="action-col">
+        <button class="tbtn dash" id="btn-dash" type="button">
+          <i class="cd-ring" id="dash-ring" aria-hidden="true"></i>
+          <span data-i18n="dash">ŠPRINT</span>
+        </button>
+        <button class="tbtn fire" id="btn-fire" type="button" data-i18n="fire">STREĽBA</button>
+      </div>
+    </section>
+  </div>
+
+  <button class="deck-toggle" id="deck-toggle" type="button" data-i18n="deckToggle">OVLÁDANIE</button>
 
   <section id="menu" class="overlay">
     <div class="panel glass">
       <div class="menu-top">
-        <p class="kicker" data-i18n="kicker">Nočná aréna · UT</p>
+        <div class="brand">
+          <img class="menu-emblem" src="favicon.png" width="36" height="36" alt="">
+          <p class="kicker" data-i18n="kicker">Nočný labyrint · 2D</p>
+        </div>
         <div class="lang-switch" role="group" data-i18n-aria="langAria" aria-label="Jazyk">
           <button class="lang-btn is-on" type="button" data-lang="sk">SK</button>
           <span>|</span>
@@ -28,7 +82,7 @@
         </div>
       </div>
       <h1><span data-i18n="dobro">Dobro</span> <span class="vs">vs.</span> <span data-i18n="zlo">Zlo</span></h1>
-      <p class="lead" data-i18n="lead">Kompaktná nočná strecha. Vlajky alebo eliminácia. Prvý kontakt so súperom príde za pár sekúnd.</p>
+      <p class="lead" data-i18n="lead">Celá mapa naraz. Štyri smery. Nepriestrelné steny, priestrelné mreže a tri páry červích dier.</p>
 
       <p class="pick-label" data-i18n="modeLabel">Režim</p>
       <div class="choice-row" id="mode-row">
@@ -42,60 +96,38 @@
         <button class="choice zlo" id="team-zlo" type="button" data-team="zlo" data-i18n="zlo">Zlo</button>
       </div>
 
+      <div class="legend" id="legend">
+        <p class="pick-label" data-i18n="legendTitle">Legenda</p>
+        <div class="legend-row">
+          <span class="swatch solid" aria-hidden="true"></span>
+          <span data-i18n="legendSolid">Nepriestrelná stena — zastaví pohyb aj strely</span>
+        </div>
+        <div class="legend-row">
+          <span class="swatch grate" aria-hidden="true"></span>
+          <span data-i18n="legendGrate">Priestrelná mreža — zastaví pohyb, strely prejdú</span>
+        </div>
+        <div class="legend-row">
+          <span class="swatch worm" aria-hidden="true">A</span>
+          <span data-i18n="legendWorm">Červia diera A / B / C — rovnaké písmeno = pár</span>
+        </div>
+      </div>
+
       <button class="play-cta" id="play-btn" type="button">
         <strong data-i18n="play">HRAŤ</strong>
-        <em data-i18n="playSub">4v4 · 3 minúty</em>
+        <em data-i18n="playSub">3v3 · 3 minúty</em>
       </button>
       <div class="meta">
-        <span data-i18n="metaRound">Vlajky: prvý na 3 · Eliminácia: prvý na 20</span>
-        <span data-i18n="metaInput">Mobil · klávesnica · gamepad</span>
+        <span data-i18n="metaRound">Vlajky: prvý na 3 · Eliminácia: prvý na 15</span>
+        <span data-i18n="metaInput">D-pad · WASD · 4 smery</span>
       </div>
     </div>
   </section>
 
-  <div id="hud" class="hud is-hidden">
-    <div class="topbar">
-      <div class="scorebox">
-        <span data-i18n="scoreDobro">Dobro</span>
-        <b class="d" id="score-dobro">0</b>
-        <span class="dot">·</span>
-        <b class="z" id="score-zlo">0</b>
-        <span data-i18n="scoreZlo">Zlo</span>
-      </div>
-      <div class="timerbox" id="timer">3:00</div>
-      <div class="flagbox" id="flagbox" aria-hidden="true">
-        <span class="flag-ico dobro" id="flag-dobro">🚩</span>
-        <span class="flag-ico zlo" id="flag-zlo">🚩</span>
-      </div>
-      <div class="top-right">
-        <button class="hud-btn mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
-      </div>
-    </div>
-    <canvas id="radar" class="radar" width="128" height="128" aria-hidden="true"></canvas>
-    <div class="crosshair" id="crosshair" aria-hidden="true"></div>
-    <div class="hitmarker" id="hitmarker" aria-hidden="true"></div>
-    <button class="auto-pill" id="btn-auto" type="button" data-i18n="autoFire">AUTO</button>
-    <div class="hint" id="hint">WASD pohyb · myš/Q-E kamera · klik/Space streľba · Shift šprint</div>
-    <div class="vitals">
-      <div class="vital-row"><small data-i18n="hp">HP</small><div class="hpbar" aria-hidden="true"><i id="hp"></i></div></div>
-      <div class="vital-row"><small data-i18n="shield">ŠTÍT</small><div class="shieldbar" aria-hidden="true"><i id="shield"></i></div></div>
-    </div>
-    <div id="warp-flash" class="warp-flash" aria-hidden="true"></div>
-    <div id="toast" class="toast" aria-live="polite"></div>
-    <div id="banner" class="banner" aria-live="polite"></div>
-    <div id="world-ui" class="world-ui"></div>
-  </div>
-
-  <div id="touch">
-    <div id="stick"><div id="stick-knob"></div></div>
-    <button class="tbtn fire" id="btn-fire" type="button" data-i18n="fire">STREĽBA</button>
-    <button class="tbtn dash" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
-  </div>
-
   <section id="results" class="overlay is-hidden">
     <div class="panel glass">
+      <img class="menu-emblem" src="favicon.png" width="36" height="36" alt="">
       <p class="kicker" data-i18n="resultsKicker">Koniec kola</p>
-      <h1 id="result-title">Aréna stíchla</h1>
+      <h1 id="result-title">Labyrint stíchol</h1>
       <p class="lead" id="result-body"></p>
       <button class="play-cta" id="again" type="button">
         <strong data-i18n="again">Nové kolo</strong>
@@ -106,12 +138,11 @@
 
   <script src="js/state.js"></script>
   <script src="js/i18n.js"></script>
-  <script src="js/city.js"></script>
+  <script src="js/maze.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/input.js"></script>
   <script src="js/sim.js"></script>
-  <script src="js/characters.js"></script>
   <script src="js/render.js"></script>
-  <script type="module" src="js/main.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

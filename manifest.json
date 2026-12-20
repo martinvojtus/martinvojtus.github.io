@@ -1,7 +1,7 @@
 {
   "name": "Dobro vs. Zlo",
   "short_name": "DobroZlo",
-  "description": "Nočná aréna. Dobro vs. Zlo. Vlajky a eliminácia.",
+  "description": "Nočný 2D labyrint. Dobro vs. Zlo. Vlajky a eliminácia.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -10,6 +10,12 @@
   "theme_color": "#05070d",
   "lang": "sk",
   "icons": [
+    {
+      "src": "favicon.png",
+      "sizes": "64x64",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "icons/icon-192.png",
       "sizes": "192x192",

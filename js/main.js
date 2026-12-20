@@ -1,30 +1,20 @@
 /* Boot, HUD, menus, and the main loop. */
-import * as THREE from "../vendor/three.module.js";
-
-window.THREE = THREE;
-
 (function (global) {
   "use strict";
 
   const DVZ = global.DVZ;
   const canvas = document.getElementById("game");
   const state = DVZ.createState();
-  state.city = DVZ.generateCity(0x51f15e);
-  state.camera.x = 45;
-  state.camera.y = 28;
-  state.camera.yaw = 0.2;
-  state.camera.pitch = 0.18;
-  state.camera.dist = 28;
+  state.maze = DVZ.generateMaze();
 
   const ui = {
     menu: document.getElementById("menu"),
     hud: document.getElementById("hud"),
     results: document.getElementById("results"),
-    touch: document.getElementById("touch"),
+    controls: document.getElementById("controls"),
     scoreD: document.getElementById("score-dobro"),
     scoreZ: document.getElementById("score-zlo"),
     timer: document.getElementById("timer"),
-    hint: document.getElementById("hint"),
     hp: document.getElementById("hp"),
     shield: document.getElementById("shield"),
     resultTitle: document.getElementById("result-title"),
@@ -32,15 +22,15 @@ window.THREE = THREE;
     mute: document.getElementById("mute"),
     toast: document.getElementById("toast"),
     banner: document.getElementById("banner"),
-    worldUi: document.getElementById("world-ui"),
     flagBox: document.getElementById("flagbox"),
     flagD: document.getElementById("flag-dobro"),
     flagZ: document.getElementById("flag-zlo"),
-    hitmarker: document.getElementById("hitmarker"),
-    crosshair: document.getElementById("crosshair"),
-    warpFlash: document.getElementById("warp-flash"),
     play: document.getElementById("play-btn"),
-    autoBtn: document.getElementById("btn-auto"),
+    modeBadge: document.getElementById("mode-badge"),
+    dashRing: document.getElementById("dash-ring"),
+    warp: document.getElementById("warp-flash"),
+    menuBtn: document.getElementById("menu-btn"),
+    deckToggle: document.getElementById("deck-toggle"),
   };
 
   let last = performance.now();
@@ -50,30 +40,24 @@ window.THREE = THREE;
     return DVZ.I18n.t(key, vars);
   }
 
-  function usingTouchUi() {
-    const coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+  function desktopUi() {
+    const wide = window.innerWidth >= 900;
     const fine = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
-    if (coarse) return true;
-    if (DVZ.Input.state.usingTouch && !fine) return true;
-    if (window.innerWidth <= 820 && (navigator.maxTouchPoints || 0) > 0) return true;
-    return false;
+    return wide || fine;
   }
 
-  function showTouch() {
-    const touchy = usingTouchUi();
-    document.body.classList.toggle("touch-ui", touchy);
-    ui.touch.classList.toggle("is-on", state.phase === "play" && touchy);
-    if (ui.hint) ui.hint.style.display = touchy ? "none" : "";
-    if (DVZ.Input.setMouseLook) DVZ.Input.setMouseLook(state.phase === "play" && !touchy);
+  function applyChrome() {
+    const desk = desktopUi();
+    document.body.classList.toggle("desktop-ui", desk);
+    document.body.classList.toggle("show-deck", desk && state.showDeck);
+    document.body.classList.toggle("menu-open", state.phase !== "play");
   }
 
   function setPhase(phase) {
     state.phase = phase;
     ui.menu.classList.toggle("is-hidden", phase !== "menu");
-    ui.hud.classList.toggle("is-hidden", phase !== "play");
     ui.results.classList.toggle("is-hidden", phase !== "results");
-    if (phase === "play") state.camera.dist = 6.6;
-    showTouch();
+    applyChrome();
   }
 
   function refreshMenuChoices() {
@@ -89,7 +73,6 @@ window.THREE = THREE;
     DVZ.AudioFX.unlock();
     DVZ.AudioFX.click();
     DVZ.Sim.startRound(state, state.selectedTeam, state.selectedMode);
-    if (usingTouchUi()) DVZ.Input.setAutoFire(true);
     setPhase("play");
   }
 
@@ -105,6 +88,8 @@ window.THREE = THREE;
     ui.mute.textContent = state.muted ? "🔇" : "🔊";
     ui.mute.setAttribute("aria-label", t("muteAria"));
     refreshMenuChoices();
+    ui.modeBadge.setAttribute("data-i18n", state.selectedMode === "tdm" || state.mode === "tdm" ? "modeTdmShort" : "modeCtfShort");
+    ui.modeBadge.textContent = t(ui.modeBadge.getAttribute("data-i18n"));
   }
 
   function flagClass(flag) {
@@ -114,33 +99,6 @@ window.THREE = THREE;
     return "";
   }
 
-  function updateWorldUi() {
-    if (!ui.worldUi) return;
-    const bits = [];
-    state.actors.forEach(function (a) {
-      if (a.dead || a.isPlayer) return;
-      const aimed = state.lockId === a.id;
-      const damaged = a.hurtT > 0 || a.hp < a.maxHp;
-      if (!(aimed || damaged)) return;
-      const scr = DVZ.Render.worldToScreen(a.x, a.y, (a.z || 0) + 2.15);
-      if (!scr) return;
-      bits.push(
-        '<div class="ehp" style="left:' + scr.x + "px;top:" + scr.y + 'px"><i style="width:' +
-        Math.max(0, (a.hp / a.maxHp) * 100) + '%"></i></div>'
-      );
-    });
-    (state.pops || []).forEach(function (p) {
-      const scr = DVZ.Render.worldToScreen(p.x, p.y, p.z || 2.2);
-      if (!scr) return;
-      const fade = Math.max(0, p.t / (p.life || 1.2));
-      bits.push(
-        '<div class="pop" style="left:' + scr.x + "px;top:" + (scr.y - (1 - fade) * 18) +
-        "px;opacity:" + fade + '">' + p.text + "</div>"
-      );
-    });
-    ui.worldUi.innerHTML = bits.join("");
-  }
-
   function updateHud() {
     if (state.phase !== "play") return;
     const p = DVZ.Sim.getPlayer(state);
@@ -148,11 +106,8 @@ window.THREE = THREE;
     ui.scoreZ.textContent = String(state.score.zlo);
     ui.timer.textContent = formatTime(state.roundLeft);
     ui.hp.style.transform = "scaleX(" + (p.hp / p.maxHp) + ")";
-    ui.shield.style.transform = "scaleX(" + ((p.shield || 0) / Math.max(1, p.maxShield)) + ")";
-    ui.hitmarker.classList.toggle("is-on", state.hitmarker > 0);
-    if (ui.crosshair) ui.crosshair.classList.toggle("is-hot", !!state.reticleHot);
-    if (ui.warpFlash) ui.warpFlash.classList.toggle("is-on", (state.warpFlash || 0) > 0);
-    if (ui.autoBtn) ui.autoBtn.classList.toggle("is-on", !!DVZ.Input.state.autoFire);
+    ui.shield.style.transform = "scaleX(" + ((p.shield || 0) / p.maxShield) + ")";
+    ui.modeBadge.textContent = t(state.mode === "tdm" ? "modeTdmShort" : "modeCtfShort");
 
     if (state.mode === "ctf") {
       ui.flagBox.classList.remove("is-hidden");
@@ -179,11 +134,9 @@ window.THREE = THREE;
       ui.banner.textContent = "";
     }
 
-    let hint = t("hintPc");
-    if (DVZ.Input.state.usingGamepad) hint = t("hintPad");
-    else if (DVZ.Input.state.usingTouch) hint = t("hintTouch");
-    ui.hint.textContent = hint;
-    updateWorldUi();
+    ui.warp.classList.toggle("is-on", state.warpFlash > 0);
+    const cd = p.dashCd > 0 ? 1 - p.dashCd / 1.25 : 1;
+    if (ui.dashRing) ui.dashRing.style.setProperty("--cd", String(Math.max(0, Math.min(1, cd))));
   }
 
   function showResults() {
@@ -216,7 +169,7 @@ window.THREE = THREE;
 
     DVZ.Render.draw(canvas, state);
     updateHud();
-    showTouch();
+    applyChrome();
     requestAnimationFrame(frame);
   }
 
@@ -246,6 +199,14 @@ window.THREE = THREE;
       DVZ.AudioFX.click();
       refreshChrome();
     });
+    ui.menuBtn.addEventListener("click", function () {
+      DVZ.AudioFX.click();
+      setPhase("menu");
+    });
+    ui.deckToggle.addEventListener("click", function () {
+      state.showDeck = !state.showDeck;
+      applyChrome();
+    });
     document.querySelectorAll(".lang-btn").forEach(function (btn) {
       btn.addEventListener("click", function () {
         DVZ.I18n.setLang(btn.getAttribute("data-lang"));
@@ -253,22 +214,16 @@ window.THREE = THREE;
         refreshChrome();
       });
     });
-    if (ui.autoBtn) {
-      ui.autoBtn.addEventListener("pointerdown", function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (state.phase !== "play") return;
-        DVZ.Input.toggleAutoFire();
-        DVZ.AudioFX.click();
-        ui.autoBtn.classList.toggle("is-on", !!DVZ.Input.state.autoFire);
-      });
-    }
+    window.addEventListener("resize", function () {
+      DVZ.Render.resize(canvas);
+      applyChrome();
+    });
     document.addEventListener("visibilitychange", function () {
       last = performance.now();
     });
   }
 
-  DVZ.Input.init(canvas, document.body);
+  DVZ.Input.init();
   bindUi();
   refreshChrome();
   setPhase("menu");
@@ -276,191 +231,144 @@ window.THREE = THREE;
 
   function idleInput() {
     return {
-      moveX: 0, moveY: 0, lookX: 0, lookY: 0, looking: false,
-      fire: false, dash: false, firePressed: false, dashPressed: false,
-      pausePressed: false, usingTouch: false, usingGamepad: false,
-      autoFire: false,
-      pointer: { down: false, drag: false, x: 0, y: 0 },
+      dir: null, fire: false, dash: false, firePressed: false, dashPressed: false,
+      pausePressed: false, usingTouch: false,
     };
+  }
+
+  function rectsOverlap(a, b) {
+    return !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
   }
 
   global.DVZ.state = state;
   global.DVZ.Debug = {
     snapshot: function () {
-      if (state.phase !== "play") {
-        return {
-          phase: state.phase,
-          lang: DVZ.I18n.getLang(),
-          mode: state.selectedMode,
-          team: state.selectedTeam,
-          title: document.title,
-          playLabel: document.querySelector("[data-i18n='play']") && document.querySelector("[data-i18n='play']").textContent,
-        };
-      }
-      const p = DVZ.Sim.getPlayer(state);
-      const ground = DVZ.supportHeight(state.city, p.x, p.y, p.z || 0);
+      const layout = DVZ.Render.layout();
+      const controlsVisible = getComputedStyle(ui.controls).display !== "none";
+      const canvasBox = layout.canvas;
+      const controlBox = layout.controls;
+      const p = state.phase === "play" ? DVZ.Sim.getPlayer(state) : null;
       return {
         phase: state.phase,
         lang: DVZ.I18n.getLang(),
-        mode: state.mode,
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        hp: p.hp,
-        maxHp: p.maxHp,
-        shield: p.shield,
-        maxShield: p.maxShield,
-        dead: p.dead,
-        carrying: p.carrying,
-        ground: ground,
-        soleY: DVZ.Render.playerSoleY(state),
-        screen: DVZ.Render.playerScreen(state),
-        yaw: state.camera.yaw,
-        pitch: state.camera.pitch,
-        angle: p.angle,
-        world: { w: DVZ.WORLD.w, h: DVZ.WORLD.h },
-        muted: state.muted,
+        mode: state.phase === "play" ? state.mode : state.selectedMode,
+        team: state.phase === "play" ? state.playerTeam : state.selectedTeam,
+        title: document.title,
+        three: typeof global.THREE !== "undefined",
+        canvas: { x: canvasBox.x, y: canvasBox.y, w: canvasBox.width, h: canvasBox.height, top: canvasBox.top, bottom: canvasBox.bottom },
+        controls: { x: controlBox.x, y: controlBox.y, w: controlBox.width, h: controlBox.height, top: controlBox.top, bottom: controlBox.bottom, visible: controlsVisible },
+        hud: { bottom: layout.hud.bottom, h: layout.hud.height },
+        overlap: controlsVisible ? rectsOverlap(canvasBox, controlBox) : false,
+        canvasBelowHud: canvasBox.top + 0.5 >= layout.hud.bottom,
+        maze: state.maze ? { cols: state.maze.cols, rows: state.maze.rows, portals: state.maze.portals.length } : null,
+        player: p ? { x: p.x, y: p.y, facing: p.facing, hp: p.hp, vx: p.vx, vy: p.vy, dead: p.dead, portalCd: p.portalCd } : null,
+        bolts: (state.bolts || []).map(function (b) { return { x: b.x, y: b.y, vx: b.vx, vy: b.vy }; }),
         score: { dobro: state.score.dobro, zlo: state.score.zlo },
-        roundLeft: state.roundLeft,
-        bolts: state.bolts.length,
-        lastBolt: state.bolts.length ? {
-          vx: state.bolts[state.bolts.length - 1].vx,
-          vy: state.bolts[state.bolts.length - 1].vy,
-          vz: state.bolts[state.bolts.length - 1].vz,
-        } : null,
-        flags: state.flags,
-        lockId: state.lockId,
-        reticleHot: !!state.reticleHot,
-        autoFire: !!DVZ.Input.state.autoFire,
-        hitmarker: state.hitmarker,
-        camera: DVZ.Render.cameraState(state),
-        pads: (state.city.pads || []).length,
-        portals: state.city.portals || [],
-        boosts: (state.city.boosts || []).length,
-        enemies: state.actors.filter(function (a) { return a.team !== p.team && !a.dead; }).map(function (a) {
-          return { id: a.id, x: a.x, y: a.y, z: a.z, hp: a.hp, maxHp: a.maxHp };
-        }),
+        icons: {
+          favicon: !!document.querySelector('link[rel="icon"][href="favicon.png"]'),
+          apple: !!document.querySelector('link[rel="apple-touch-icon"]'),
+          emblem: !!document.querySelector("img.menu-emblem"),
+        },
       };
     },
     start: function (team, mode) {
       state.selectedTeam = team || "dobro";
       state.selectedMode = mode || "ctf";
       DVZ.Sim.startRound(state, state.selectedTeam, state.selectedMode);
-      if (usingTouchUi()) DVZ.Input.setAutoFire(true);
       setPhase("play");
+      DVZ.Render.draw(canvas, state);
       return global.DVZ.Debug.snapshot();
     },
     holdOthers: function () {
       state.actors.forEach(function (a) {
         if (a.isPlayer) return;
-        a.x = a.team === "dobro" ? 8 : 82;
-        a.y = 8 + (a.id % 4) * 2;
-        a.vx = 0;
-        a.vy = 0;
+        a.holdT = 30;
         a.fireCd = 99;
-        a.holdT = 12;
       });
       return global.DVZ.Debug.snapshot();
     },
-    teleport: function (x, y) {
+    place: function (x, y, facing) {
       const p = DVZ.Sim.getPlayer(state);
       p.x = x;
       p.y = y;
-      p.z = DVZ.supportHeight(state.city, x, y, 0);
+      if (facing) p.facing = facing;
       p.vx = 0;
       p.vy = 0;
-      p.vz = 0;
       p.portalCd = 0;
-      state.camera.x = x;
-      state.camera.y = y;
       return global.DVZ.Debug.snapshot();
     },
-    look: function (yaw, pitch) {
-      if (yaw != null) state.camera.yaw = yaw;
-      if (pitch != null) state.camera.pitch = pitch;
-      const p = DVZ.Sim.getPlayer(state);
-      p.angle = Math.PI / 2 - state.camera.yaw;
+    stepMove: function (dir, frames) {
+      const input = idleInput();
+      input.dir = dir;
+      const n = frames || 20;
+      for (let i = 0; i < n; i++) DVZ.Sim.step(state, input, 1 / 60);
       return global.DVZ.Debug.snapshot();
-    },
-    grabEnemyFlag: function () {
-      const p = DVZ.Sim.getPlayer(state);
-      const enemy = p.team === "dobro" ? "zlo" : "dobro";
-      const flag = state.flags[enemy];
-      p.x = flag.homeX;
-      p.y = flag.homeY;
-      p.z = 0;
-      DVZ.Sim.step(state, idleInput(), 1 / 60);
-      return global.DVZ.Debug.snapshot();
-    },
-    placeEnemyNear: function (elevated) {
-      const p = DVZ.Sim.getPlayer(state);
-      const enemy = state.actors.find(function (a) { return a.team !== p.team && !a.dead; });
-      if (!enemy) return global.DVZ.Debug.snapshot();
-      if (elevated) {
-        enemy.x = 45;
-        enemy.y = 6.15;
-        enemy.z = 3.35;
-      } else {
-        enemy.x = p.x + Math.cos(p.angle) * 6.5;
-        enemy.y = p.y + Math.sin(p.angle) * 6.5;
-        enemy.z = p.z;
-      }
-      enemy.vx = 0;
-      enemy.vy = 0;
-      enemy.hp = enemy.maxHp;
-      enemy.shield = 0;
-      enemy.holdT = 12;
-      enemy.spawnProtT = 0;
-      const dx = enemy.x - p.x;
-      const dy = enemy.y - p.y;
-      p.angle = Math.atan2(dy, dx);
-      state.camera.yaw = Math.PI / 2 - p.angle;
-      const horiz = Math.hypot(dx, dy) || 1;
-      state.camera.pitch = -Math.atan2(((enemy.z || 0) + 1.18) - ((p.z || 0) + 1.22), horiz);
-      return { enemyHp: enemy.hp, snapshot: global.DVZ.Debug.snapshot() };
     },
     fireNow: function () {
       const p = DVZ.Sim.getPlayer(state);
       p.fireCd = 0;
-      p.meleeCd = 0;
-      p.spawnProtT = 0;
-      DVZ.Sim.tryFire(state, p, p.angle, state.camera.pitch);
+      DVZ.Sim.tryFire(state, p);
       return global.DVZ.Debug.snapshot();
     },
-    stepFire: function (frames, touchAim) {
+    stepIdle: function (frames) {
       const input = idleInput();
-      input.fire = true;
-      input.usingTouch = !!touchAim;
-      const n = frames || 40;
-      for (let i = 0; i < n; i++) {
-        DVZ.Sim.step(state, input, 1 / 60);
-        input.firePressed = false;
-      }
-      return global.DVZ.Debug.snapshot();
-    },
-    stepMove: function (moveX, moveY, frames) {
-      const input = idleInput();
-      input.moveX = moveX;
-      input.moveY = moveY;
-      const n = frames || 30;
+      const n = frames || 20;
       for (let i = 0; i < n; i++) DVZ.Sim.step(state, input, 1 / 60);
       return global.DVZ.Debug.snapshot();
     },
-    usePortal: function () {
-      const portal = (state.city.portals || [])[0];
-      if (!portal) return global.DVZ.Debug.snapshot();
+    traceShot: function (x, y, facing, frames) {
       const p = DVZ.Sim.getPlayer(state);
+      p.x = x;
+      p.y = y;
+      p.facing = facing;
+      p.fireCd = 0;
+      state.bolts = [];
+      DVZ.Sim.tryFire(state, p);
+      const start = state.bolts[0] ? { x: state.bolts[0].x, y: state.bolts[0].y, vx: state.bolts[0].vx, vy: state.bolts[0].vy } : null;
+      let lastBolt = start;
+      let maxTravel = 0;
+      const n = frames || 50;
+      const input = idleInput();
+      for (let i = 0; i < n; i++) {
+        DVZ.Sim.step(state, input, 1 / 60);
+        if (state.bolts[0]) {
+          lastBolt = { x: state.bolts[0].x, y: state.bolts[0].y, vx: state.bolts[0].vx, vy: state.bolts[0].vy };
+          if (start) maxTravel = Math.max(maxTravel, Math.hypot(lastBolt.x - start.x, lastBolt.y - start.y));
+        }
+      }
+      return {
+        start: start,
+        lastBolt: lastBolt,
+        remaining: state.bolts.length,
+        maxTravel: maxTravel,
+        facing: p.facing,
+      };
+    },
+    warpFrom: function (label) {
+      const portal = state.maze.portals.find(function (p) { return p.label === label; });
+      const dest = DVZ.portalById(state.maze, portal.pair);
+      const p = DVZ.Sim.getPlayer(state);
+      p.portalCd = 0;
       p.x = portal.x;
       p.y = portal.y;
-      p.z = portal.z || 0;
-      p.portalCd = 0;
-      DVZ.Sim.step(state, idleInput(), 1 / 60);
-      return global.DVZ.Debug.snapshot();
+      DVZ.Sim.tryPortal(state, p);
+      return {
+        label: label,
+        from: { x: portal.x, y: portal.y },
+        dest: { x: dest.x, y: dest.y },
+        player: { x: p.x, y: p.y, portalCd: p.portalCd },
+      };
     },
-    stepCamera: function (frames) {
-      const n = frames || 20;
-      for (let i = 0; i < n; i++) DVZ.Render.draw(canvas, state);
-      return DVZ.Render.cameraState(state);
+    mazeInfo: function () {
+      return {
+        cols: state.maze.cols,
+        rows: state.maze.rows,
+        portals: state.maze.portals.map(function (p) {
+          return { id: p.id, pair: p.pair, label: p.label, x: p.x, y: p.y };
+        }),
+        solids: state.maze.grid.flat().filter(function (t) { return t === DVZ.SOLID; }).length,
+        grates: state.maze.grid.flat().filter(function (t) { return t === DVZ.GRATE; }).length,
+      };
     },
   };
 })(window);
