@@ -21,8 +21,8 @@
   let carMeshes = [];
   let lampLights = [];
   let lampIndex = [];
-  let minimap = null;
-  let miniCtx = null;
+  let tactical = null;
+  let tactCtx = null;
   let guideArrow = null;
   const tex = {};
   const mats = {};
@@ -66,8 +66,8 @@
     scene.add(fxRoot);
     scene.add(beaconRoot);
     scene.add(guideRoot);
-    minimap = document.getElementById("minimap");
-    miniCtx = minimap.getContext("2d");
+    tactical = document.getElementById("tactical-map");
+    tactCtx = tactical ? tactical.getContext("2d") : null;
     buildTextures();
     buildGuide();
   }
@@ -732,8 +732,11 @@
       const pulse = 1 + Math.sin(state.time * 4.2) * 0.12;
       mesh.userData.ring.scale.set(pulse, pulse, pulse);
       mesh.userData.emblem.rotation.y = state.time * 1.6;
-      mesh.userData.beam.material.opacity = isActive ? 0.68 : 0.22;
-      mesh.userData.core.material.opacity = isActive ? 0.98 : 0.45;
+      const player = state.phase === "play" ? DVZ.Sim.getPlayer(state) : null;
+      const inside = player && DVZ.dist(player, o) < o.r + 2.4;
+      mesh.userData.beam.material.opacity = inside ? 0.16 : (isActive ? 0.62 : 0.22);
+      mesh.userData.core.material.opacity = inside ? 0.22 : (isActive ? 0.92 : 0.45);
+      mesh.userData.beam.material.depthWrite = false;
       mesh.scale.setScalar(isActive ? 1 : 0.72);
     });
     Object.keys(beaconMeshes).forEach(function (id) {
@@ -784,6 +787,20 @@
       cloud.position.set(s.x, 3.2, s.y);
       fxRoot.add(cloud);
     });
+    (state.hits || []).forEach(function (h) {
+      const arc = new THREE.Mesh(
+        new THREE.TorusGeometry(1.15, 0.08, 6, 16, Math.PI * 0.95),
+        new THREE.MeshBasicMaterial({
+          color: h.team === "dobro" ? 0x9af0ff : 0xff8aa0,
+          transparent: true,
+          opacity: Math.max(0.15, h.life * 5),
+        })
+      );
+      arc.rotation.x = Math.PI / 2;
+      arc.rotation.z = -h.angle;
+      arc.position.set(h.x, 1.15, h.y);
+      fxRoot.add(arc);
+    });
   }
 
   function updateCars() {
@@ -832,45 +849,95 @@
     camera.lookAt(cam.x, targetY, cam.y);
   }
 
-  function drawMinimap(state) {
-    if (!miniCtx || state.phase !== "play") {
-      if (minimap) minimap.style.display = "none";
-      return;
+  function drawTacticalMap(state) {
+    if (!tactical || !tactCtx || state.phase !== "play" || !state.mapOpen || !state.city) return;
+    const cssW = tactical.clientWidth || 960;
+    const cssH = tactical.clientHeight || 720;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (tactical.width !== Math.floor(cssW * dpr) || tactical.height !== Math.floor(cssH * dpr)) {
+      tactical.width = Math.floor(cssW * dpr);
+      tactical.height = Math.floor(cssH * dpr);
     }
-    minimap.style.display = "block";
-    const mw = minimap.width;
-    const mh = minimap.height;
-    miniCtx.fillStyle = "rgba(6,10,16,0.82)";
-    miniCtx.fillRect(0, 0, mw, mh);
-    const sx = mw / WORLD.w;
-    const sy = mh / WORLD.h;
+    tactCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const mw = cssW;
+    const mh = cssH;
+    tactCtx.fillStyle = "#070b12";
+    tactCtx.fillRect(0, 0, mw, mh);
+    const pad = 18;
+    const sx = (mw - pad * 2) / WORLD.w;
+    const sy = (mh - pad * 2) / WORLD.h;
+    const ox = pad;
+    const oy = pad;
     DVZ.DISTRICTS.forEach(function (d) {
-      miniCtx.fillStyle = d.tint;
-      miniCtx.fillRect(d.x * sx, d.y * sy, d.w * sx, d.h * sy);
+      tactCtx.fillStyle = d.tint;
+      tactCtx.fillRect(ox + d.x * sx, oy + d.y * sy, d.w * sx, d.h * sy);
     });
-    miniCtx.fillStyle = "#0a3348";
+    tactCtx.fillStyle = "rgba(8, 28, 40, 0.95)";
     state.city.waters.forEach(function (w) {
-      miniCtx.fillRect(w.x * sx, w.y * sy, w.w * sx, Math.max(2, w.h * sy));
+      tactCtx.fillRect(ox + w.x * sx, oy + w.y * sy, w.w * sx, Math.max(3, w.h * sy));
     });
+    tactCtx.fillStyle = "#2a3548";
+    state.city.roads.forEach(function (r) {
+      tactCtx.fillRect(ox + r.x * sx, oy + r.y * sy, Math.max(2, r.w * sx), Math.max(2, r.h * sy));
+    });
+    const shortNames = {
+      priemysel: "Priemysel",
+      centrum: "Centrum",
+      park: "Park",
+      namestie: "Námestie",
+      policia: "Polícia",
+      pristav: "Prístav",
+      nemocnica: "Nemocnica",
+    };
+    tactCtx.fillStyle = "rgba(244, 230, 180, 0.92)";
+    tactCtx.font = "700 12px 'Space Grotesk', sans-serif";
+    tactCtx.textAlign = "center";
+    DVZ.DISTRICTS.forEach(function (d) {
+      const name = shortNames[d.id] || (DVZ.I18n ? DVZ.I18n.districtName(d.id) : d.name);
+      const cx = ox + (d.x + d.w * 0.5) * sx;
+      const cy = oy + (d.y + 18) * sy;
+      tactCtx.fillText(name, cx, cy, Math.max(40, d.w * sx - 8));
+    });
+    const pulse = 0.55 + Math.sin(state.time * 5) * 0.35;
     state.objectives.forEach(function (o) {
-      miniCtx.fillStyle = o.id === state.activeObjId ? "#5ce1ff" : "#c084fc";
-      miniCtx.fillRect(o.x * sx - 1.5, o.y * sy - 1.5, 3, 3);
+      const color = state.playerTeam === "zlo" ? "#ff4d6d" : "#5ce1ff";
+      const x = ox + o.x * sx;
+      const y = oy + o.y * sy;
+      tactCtx.beginPath();
+      tactCtx.strokeStyle = color;
+      tactCtx.lineWidth = 2;
+      tactCtx.globalAlpha = 0.45 + pulse * 0.5;
+      tactCtx.arc(x, y, 9 + pulse * 6, 0, Math.PI * 2);
+      tactCtx.stroke();
+      tactCtx.globalAlpha = 1;
+      tactCtx.beginPath();
+      tactCtx.fillStyle = color;
+      tactCtx.arc(x, y, 5, 0, Math.PI * 2);
+      tactCtx.fill();
     });
     state.actors.forEach(function (a) {
       if (a.captured) return;
-      miniCtx.fillStyle = DVZ.TEAMS[a.team].color;
-      miniCtx.beginPath();
-      miniCtx.arc(a.x * sx, a.y * sy, a.isPlayer ? 3 : 2, 0, Math.PI * 2);
-      miniCtx.fill();
+      const x = ox + a.x * sx;
+      const y = oy + a.y * sy;
+      if (a.isPlayer) {
+        tactCtx.save();
+        tactCtx.translate(x, y);
+        tactCtx.rotate(a.angle);
+        tactCtx.fillStyle = "#f4efe2";
+        tactCtx.beginPath();
+        tactCtx.moveTo(11, 0);
+        tactCtx.lineTo(-7, 6);
+        tactCtx.lineTo(-7, -6);
+        tactCtx.closePath();
+        tactCtx.fill();
+        tactCtx.restore();
+        return;
+      }
+      tactCtx.fillStyle = a.team === "dobro" ? "#5ce1ff" : "#ff4d6d";
+      tactCtx.beginPath();
+      tactCtx.arc(x, y, a.team === state.playerTeam ? 4 : 5, 0, Math.PI * 2);
+      tactCtx.fill();
     });
-    state._minimap = {
-      x: minimap.offsetLeft,
-      y: minimap.offsetTop,
-      w: minimap.clientWidth,
-      h: minimap.clientHeight,
-      sx: minimap.clientWidth / WORLD.w,
-      sy: minimap.clientHeight / WORLD.h,
-    };
   }
 
   function project(x, y, z) {
@@ -921,14 +988,11 @@
     }
     placeCamera(state);
     renderer.render(scene, camera);
-    drawMinimap(state);
+    drawTacticalMap(state);
   }
 
-  function minimapHit(state, x, y) {
-    const m = state._minimap;
-    if (!m) return null;
-    if (x < m.x || y < m.y || x > m.x + m.w || y > m.y + m.h) return null;
-    return { x: (x - m.x) / m.sx, y: (y - m.y) / m.sy };
+  function minimapHit() {
+    return null;
   }
 
   function playerScreen(state) {
@@ -944,10 +1008,16 @@
     return DVZ.Characters.soleY(mesh);
   }
 
+  function worldToScreen(x, y, z) {
+    if (!camera) return null;
+    return project(x, y, z);
+  }
+
   DVZ.Render = {
     draw: draw,
     minimapHit: minimapHit,
     playerScreen: playerScreen,
     playerSoleY: playerSoleY,
+    worldToScreen: worldToScreen,
   };
 })(window);

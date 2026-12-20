@@ -146,6 +146,10 @@
     jump: function () { tone(320, 0.14, "triangle", 0.03, 540); noiseBurst(0.1, 0.02, 600, 2200); },
     gadget: function () { tone(150, 0.22, "square", 0.028, 70); tone(420, 0.18, "sine", 0.02, 180); },
     capture: function () { tone(520, 0.18, "sine", 0.035, 180); },
+    punch: function () { noiseBurst(0.08, 0.05, 220, 1600); tone(140, 0.09, "square", 0.03, 70); },
+    hit: function () { noiseBurst(0.1, 0.055, 180, 1200); tone(90, 0.12, "sawtooth", 0.028, 50); },
+    ko: function () { tone(220, 0.16, "triangle", 0.04, 90); setTimeout(function () { tone(140, 0.2, "sine", 0.03, 70); }, 70); },
+    grab: function () { tone(540, 0.1, "triangle", 0.028, 760); },
     score: function () {
       tone(660, 0.12, "triangle", 0.03, 880);
       setTimeout(function () { tone(880, 0.16, "sine", 0.028, 1180); }, 90);

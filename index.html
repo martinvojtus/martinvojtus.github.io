@@ -19,7 +19,6 @@
 </head>
 <body>
   <canvas id="game" aria-label="Nočná 3D metropola"></canvas>
-  <canvas id="minimap" width="168" height="126" aria-label="Radar mesta"></canvas>
 
   <section id="menu" class="overlay">
     <div class="panel">
@@ -46,7 +45,7 @@
         </button>
       </div>
       <div class="meta">
-        <span data-i18n="metaRound">Kolo trvá 4 minúty · sólo proti AI</span>
+        <span data-i18n="metaRound">Kolo trvá 3 minúty · sólo proti AI</span>
         <span data-i18n="metaInput">Mobil · klávesnica · gamepad</span>
       </div>
     </div>
@@ -54,34 +53,42 @@
 
   <div id="hud" class="hud is-hidden">
     <div class="topbar">
-      <div class="scorebox"><span data-i18n="scoreDobro">Dobro</span> <b class="d" id="score-dobro">0</b> · <span data-i18n="scoreZlo">Zlo</span> <b class="z" id="score-zlo">0</b></div>
-      <div class="timerbox" id="timer">4:00</div>
-      <div class="lang-switch hud-lang" role="group" data-i18n-aria="langAria" aria-label="Jazyk">
-        <button class="lang-btn is-on" type="button" data-lang="sk">SK</button>
-        <span>|</span>
-        <button class="lang-btn" type="button" data-lang="en">EN</button>
+      <div class="top-left">
+        <div class="scorebox">
+          <span data-i18n="scoreDobro">Dobro</span>
+          <b class="d" id="score-dobro">0</b>
+          <span class="dot">·</span>
+          <b class="z" id="score-zlo">0</b>
+          <span data-i18n="scoreZlo">Zlo</span>
+        </div>
+        <div class="objective" id="objective">🔵 0 m</div>
+      </div>
+      <div class="timerbox" id="timer">3:00</div>
+      <div class="top-right">
+        <button class="hud-btn" id="map-btn" type="button" data-i18n="mapBtn">🗺 MAPA</button>
+        <button class="hud-btn mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
       </div>
     </div>
-    <div class="objective" id="objective">Choď k lúču</div>
-    <div class="districtbox" id="district">Centrum</div>
-    <div class="hint" id="hint">WASD pohyb · myš/Q kamera · E/Space akcia · Shift šprint · F skok · R gadget</div>
-    <button class="mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
-    <div class="feed" id="feed"></div>
-    <div class="stamina"><i id="stamina"></i></div>
-    <div class="abilitybar">
-      <div class="ability"><small data-i18n="dash">ŠPRINT</small><b id="cd-dash">Shift</b></div>
-      <div class="ability"><small data-i18n="jump">SKOK</small><b id="cd-jump">F</b></div>
-      <div class="ability"><small id="gadget-name">GADGET</small><b id="cd-gadget">R</b></div>
+    <div class="hint" id="hint">WASD pohyb · myš kamera · Space úder · Shift šprint · M mapa</div>
+    <div class="vitals">
+      <div class="hpbar" aria-hidden="true"><i id="hp"></i></div>
+      <div class="stamina" aria-hidden="true"><i id="stamina"></i></div>
     </div>
+    <div id="toast" class="toast" aria-live="polite"></div>
+    <div id="capture" class="capture is-hidden">
+      <div class="capture-ring"><i id="capture-fill"></i></div>
+      <span id="capture-label">ZABERÁM...</span>
+    </div>
+    <div id="world-ui" class="world-ui"></div>
   </div>
 
   <div id="tips" class="tips is-hidden">
     <div class="tips-card">
       <strong data-i18n="tipTitle">Ako hrať</strong>
       <ul>
-        <li data-i18n="tip1">Choď k vysokému svetelnému lúču — tam je tvoja aktuálna misia.</li>
-        <li data-i18n="tip2">Šípka a banner hore ukazujú smer a čo máš urobiť.</li>
-        <li data-i18n="tip3">V zóne drž Akciu. Šprint, skok a gadget sú na tlačidlách alebo klávesoch.</li>
+        <li data-i18n="tip1">Choď k svetelnému lúču — v kruhu sa misia zaberá sama.</li>
+        <li data-i18n="tip2">Úder zasiahne blízkeho súpera. Šprint ťa zrýchli.</li>
+        <li data-i18n="tip3">MAPA ukáže celé mesto, súperov aj lúče.</li>
       </ul>
       <button id="tip-dismiss" type="button" data-i18n="tipDismiss">Rozumiem</button>
     </div>
@@ -89,10 +96,19 @@
 
   <div id="touch">
     <div id="stick"><div id="stick-knob"></div></div>
-    <button class="tbtn" id="btn-action" type="button" data-i18n="action">AKCIA</button>
-    <button class="tbtn" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
-    <button class="tbtn" id="btn-jump" type="button" data-i18n="jump">SKOK</button>
-    <button class="tbtn" id="btn-gadget" type="button" data-i18n="gadget">GADGET</button>
+    <button class="tbtn grab is-hidden" id="btn-grab" type="button" data-i18n="grab">ZOBRAŤ</button>
+    <button class="tbtn hit" id="btn-hit" type="button" data-i18n="hit">ÚDER</button>
+    <button class="tbtn dash" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
+  </div>
+
+  <div id="map-overlay" class="map-overlay is-hidden" aria-hidden="true">
+    <div class="map-panel">
+      <div class="map-head">
+        <strong data-i18n="mapTitle">Taktická mapa</strong>
+        <button class="hud-btn" id="map-close" type="button" data-i18n="mapClose">Zavrieť</button>
+      </div>
+      <canvas id="tactical-map" width="960" height="720" aria-label="Taktická mapa mesta"></canvas>
+    </div>
   </div>
 
   <section id="results" class="overlay is-hidden">

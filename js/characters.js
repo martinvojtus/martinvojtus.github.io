@@ -270,9 +270,17 @@
     rig.armL.userData.fore.rotation.x = moving ? -0.35 : -0.15;
     rig.armR.userData.fore.rotation.x = moving ? -0.35 : -0.15;
 
-    if (acting) {
+    if (actor.hitT > 0) {
+      const punch = Math.sin((1 - actor.hitT / 0.26) * Math.PI);
+      rig.armR.rotation.x = -1.55 * punch;
+      rig.armR.userData.fore.rotation.x = -0.15;
+      rig.torso.rotation.y = -0.35 * punch;
+      rig.torso.rotation.x = 0.18;
+    } else if (acting) {
       rig.armR.rotation.x = -1.15;
       rig.armR.userData.fore.rotation.x = -0.2;
+    } else {
+      rig.torso.rotation.y = 0;
     }
     if (actor.dashT > 0) {
       rig.armL.rotation.x = 0.7;

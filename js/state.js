@@ -3,7 +3,7 @@
   "use strict";
 
   const WORLD = { w: 2520, h: 1890 };
-  const ROUND_SECONDS = 240;
+  const ROUND_SECONDS = 180;
   const SIDEWALK_HEIGHT = 0.18;
   const BRIDGE_HEIGHT = 0.22;
   const MOVE = {
@@ -91,6 +91,8 @@
       dashCd: 0,
       jumpCd: 0,
       gadgetCd: 0,
+      hitCd: 0,
+      hitT: 0,
       dashT: 0,
       jumpT: 0,
       stunT: 0,
@@ -99,6 +101,8 @@
       captured: false,
       respawnT: 0,
       interactT: 0,
+      combatT: 0,
+      hurtT: 0,
       aiState: "patrol",
       aiTarget: null,
       aiTimer: 0,
@@ -122,7 +126,10 @@
       particles: [],
       smokes: [],
       pulses: [],
+      hits: [],
+      pops: [],
       feed: [],
+      toast: null,
       camera: { x: WORLD.w * 0.5, y: WORLD.h * 0.35, yaw: 0.2, pitch: 0.38, dist: 86, lookHold: 0 },
       attract: { x: 1260, y: 480, t: 0 },
       ping: null,
@@ -136,19 +143,29 @@
       activeObjId: null,
       nearObjId: null,
       alerted: false,
+      mapOpen: false,
+      capturing: null,
+      inBeam: false,
     };
   }
 
+  function pushToast(state, text, tone) {
+    state.toast = { text: text, tone: tone || "info", t: 1.2 };
+  }
+
   function pushFeed(state, text, tone) {
-    state.feed.unshift({ text: text, tone: tone || "info", t: 4.2 });
-    if (state.feed.length > 5) state.feed.pop();
+    pushToast(state, text, tone);
   }
 
   function addScore(state, team, amount, reason) {
     state.score[team] += amount;
-    const I18n = global.DVZ.I18n;
-    const label = I18n ? (team === "dobro" ? I18n.t("scoreDobro") : I18n.t("scoreZlo")) : TEAMS[team].name;
-    pushFeed(state, label + " +" + amount + " · " + reason, team);
+    const playerTeam = state.playerTeam;
+    if (team === playerTeam) {
+      pushToast(state, "+" + amount, team);
+    } else {
+      pushToast(state, (team === "dobro" ? "Dobro" : "Zlo") + " +" + amount, team);
+    }
+    void reason;
   }
 
   function cameraBasis(yaw) {
@@ -176,6 +193,7 @@
   global.DVZ.createActor = createActor;
   global.DVZ.createState = createState;
   global.DVZ.pushFeed = pushFeed;
+  global.DVZ.pushToast = pushToast;
   global.DVZ.addScore = addScore;
   global.DVZ.cameraBasis = cameraBasis;
 })(window);

@@ -12,7 +12,7 @@
     stickOy: 0,
     stickX: 0,
     stickY: 0,
-    buttons: { action: false, dash: false, jump: false, gadget: false },
+    buttons: { hit: false, dash: false, grab: false },
   };
 
   const state = {
@@ -22,20 +22,25 @@
     lookY: 0,
     looking: false,
     action: false,
+    hit: false,
     dash: false,
+    grab: false,
     jump: false,
     gadget: false,
     actionPressed: false,
+    hitPressed: false,
     dashPressed: false,
+    grabPressed: false,
     jumpPressed: false,
     gadgetPressed: false,
+    mapPressed: false,
     pausePressed: false,
     usingTouch: false,
     usingGamepad: false,
     pointer: pointer,
   };
 
-  let prev = { action: false, dash: false, jump: false, gadget: false, pause: false };
+  let prev = { hit: false, dash: false, grab: false, map: false, pause: false, click: false };
 
   function isTypingTarget(el) {
     return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
@@ -151,29 +156,30 @@
 
     function bindBtn(id, key) {
       const el = root.querySelector(id);
+      if (!el) return;
       const down = function (e) {
         touch.buttons[key] = true;
         state.usingTouch = true;
         el.classList.add("is-down");
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
       };
       const up = function (e) {
         touch.buttons[key] = false;
         el.classList.remove("is-down");
-        e.preventDefault();
+        if (e && e.cancelable) e.preventDefault();
       };
+      el.addEventListener("pointerdown", down);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+      el.addEventListener("pointerleave", up);
       el.addEventListener("touchstart", down, { passive: false });
       el.addEventListener("touchend", up, { passive: false });
       el.addEventListener("touchcancel", up, { passive: false });
-      el.addEventListener("mousedown", down);
-      el.addEventListener("mouseup", up);
-      el.addEventListener("mouseleave", up);
     }
 
-    bindBtn("#btn-action", "action");
+    bindBtn("#btn-hit", "hit");
     bindBtn("#btn-dash", "dash");
-    bindBtn("#btn-jump", "jump");
-    bindBtn("#btn-gadget", "gadget");
+    bindBtn("#btn-grab", "grab");
 
     document.addEventListener("touchmove", function (e) {
       if (state.usingTouch) e.preventDefault();
@@ -205,10 +211,10 @@
       moveY: my || dpadY,
       lookX: lx,
       lookY: ly,
-      action: btn(0),
+      hit: btn(0),
       dash: btn(1) || btn(5) || btn(7),
-      jump: btn(3),
-      gadget: btn(2) || btn(4) || btn(6),
+      grab: btn(2),
+      map: btn(3),
       pause: btn(9),
       active: Math.abs(mx) + Math.abs(my) + dpadX + dpadY > 0 || btn(0) || btn(1) || btn(2) || btn(3),
     };
@@ -239,10 +245,11 @@
       my /= len;
     }
 
-    const action = !!(keys.KeyE || keys.Space || touch.buttons.action || (pad && pad.action));
+    const clickHit = !!(pointer.down && !pointer.drag && !state.usingTouch);
+    const hit = !!(keys.Space || keys.KeyF || touch.buttons.hit || (pad && pad.hit) || clickHit);
     const dash = !!(keys.ShiftLeft || keys.ShiftRight || touch.buttons.dash || (pad && pad.dash));
-    const jump = !!(keys.KeyF || keys.ControlLeft || touch.buttons.jump || (pad && pad.jump));
-    const gadget = !!(keys.KeyR || keys.KeyC || touch.buttons.gadget || (pad && pad.gadget));
+    const grab = !!(keys.KeyE || touch.buttons.grab || (pad && pad.grab));
+    const map = !!(keys.KeyM || (pad && pad.map));
     const pause = !!(keys.Escape || keys.KeyP || (pad && pad.pause));
 
     let lookX = look.x;
@@ -260,16 +267,21 @@
     state.lookX = lookX;
     state.lookY = lookY;
     state.looking = Math.abs(lookX) + Math.abs(lookY) > 0.2 || look.active;
-    state.action = action;
+    state.hit = hit;
+    state.action = hit;
     state.dash = dash;
-    state.jump = jump;
-    state.gadget = gadget;
-    state.actionPressed = action && !prev.action;
+    state.grab = grab;
+    state.jump = false;
+    state.gadget = false;
+    state.hitPressed = hit && !prev.hit;
+    state.actionPressed = state.hitPressed;
     state.dashPressed = dash && !prev.dash;
-    state.jumpPressed = jump && !prev.jump;
-    state.gadgetPressed = gadget && !prev.gadget;
+    state.grabPressed = grab && !prev.grab;
+    state.jumpPressed = false;
+    state.gadgetPressed = false;
+    state.mapPressed = map && !prev.map;
     state.pausePressed = pause && !prev.pause;
-    prev = { action: action, dash: dash, jump: jump, gadget: gadget, pause: pause };
+    prev = { hit: hit, dash: dash, grab: grab, map: map, pause: pause, click: clickHit };
     return state;
   }
 
