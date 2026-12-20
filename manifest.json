@@ -1,7 +1,7 @@
 {
   "name": "Dobro vs. Zlo",
   "short_name": "DobroZlo",
-  "description": "Nočná metropola. Strážcovia proti Syndikátu.",
+  "description": "Nočná aréna. Dobro vs. Zlo. Vlajky a eliminácia.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
