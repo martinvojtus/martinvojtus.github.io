@@ -11,9 +11,9 @@ Otvor `index.html` cez Pages alebo lokálny static server. Three.js je vo `vendo
 
 ## Ovládanie
 
-- Mobil: ľavý joystick, pravá strana otáča kameru, STREĽBA / ŠPRINT
-- PC: WASD alebo šípky, myš alebo Q/E kamera, klik alebo Space streľba, Shift šprint, M mapa
-- Gamepad: ľavá páčka pohyb, pravá kamera, RT/A streľba, B šprint
+- Mobil: ľavý joystick, pravá strana otáča kameru, drž STREĽBA pre zámok a dávku, AUTO zapne automatickú streľbu, ŠPRINT
+- PC: WASD alebo šípky, myš alebo Q/E kamera, klik alebo Space streľba s jemnou asistenciou, Shift šprint, M mapa
+- Gamepad: ľavá páčka pohyb, pravá kamera, RT/A streľba so zámkom, B šprint
 
 Jazyk SK | EN je na úvodnej obrazovke. Zvuk sa odomkne prvým ťuknutím a dá sa stlmiť tlačidlom 🔊/🔇.
 

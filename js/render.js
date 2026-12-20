@@ -12,6 +12,8 @@
   let actorRoot = null;
   let fxRoot = null;
   let boltRoot = null;
+  let lockRoot = null;
+  let lockMark = null;
   let builtSeed = null;
   let actorMeshes = {};
   let pickupMeshes = {};
@@ -57,10 +59,12 @@
     actorRoot = new THREE.Group();
     fxRoot = new THREE.Group();
     boltRoot = new THREE.Group();
+    lockRoot = new THREE.Group();
     scene.add(arenaRoot);
     scene.add(actorRoot);
     scene.add(fxRoot);
     scene.add(boltRoot);
+    scene.add(lockRoot);
     mapCanvas = document.getElementById("tactical-map");
     mapCtx = mapCanvas ? mapCanvas.getContext("2d") : null;
     buildTextures();
@@ -456,20 +460,41 @@
     });
   }
 
-  function syncBolts(state) {
+  function makeBoltMesh(b) {
     const THREE = global.THREE;
+    const color = b.team === "dobro" ? 0x7af0ff : 0xff6b9a;
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.SphereGeometry(b.fromPlayer ? 0.2 : 0.16, 8, 8),
+      new THREE.MeshBasicMaterial({ color: color })
+    );
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(b.fromPlayer ? 0.34 : 0.26, 8, 8),
+      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.28, depthWrite: false })
+    );
+    const trail = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.12, b.fromPlayer ? 1.55 : 1.15, 6, 1, true),
+      new THREE.MeshBasicMaterial({ color: color, transparent: true, opacity: 0.55, depthWrite: false })
+    );
+    trail.rotation.x = Math.PI / 2;
+    trail.position.z = b.fromPlayer ? -0.72 : -0.52;
+    g.add(trail);
+    g.add(glow);
+    g.add(core);
+    return g;
+  }
+
+  function syncBolts(state) {
     const seen = {};
     state.bolts.forEach(function (b) {
       seen[b.id] = true;
       if (!boltMeshes[b.id]) {
-        const mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(0.16, 8, 8),
-          new THREE.MeshBasicMaterial({ color: b.team === "dobro" ? 0x7af0ff : 0xff6b9a })
-        );
-        boltRoot.add(mesh);
-        boltMeshes[b.id] = mesh;
+        boltMeshes[b.id] = makeBoltMesh(b);
+        boltRoot.add(boltMeshes[b.id]);
       }
-      boltMeshes[b.id].position.set(b.x, b.z, b.y);
+      const mesh = boltMeshes[b.id];
+      mesh.position.set(b.x, b.z, b.y);
+      mesh.rotation.y = Math.atan2(b.vx, b.vy);
     });
     Object.keys(boltMeshes).forEach(function (id) {
       if (!seen[id]) {
@@ -477,6 +502,37 @@
         delete boltMeshes[id];
       }
     });
+  }
+
+  function syncLockMark(state) {
+    const THREE = global.THREE;
+    if (!lockMark) {
+      lockMark = new THREE.Group();
+      const diamond = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.28, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.95 })
+      );
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.62, 0.035, 6, 18),
+        new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0.85 })
+      );
+      ring.rotation.x = Math.PI / 2;
+      lockMark.add(diamond);
+      lockMark.add(ring);
+      lockMark.userData.diamond = diamond;
+      lockMark.userData.ring = ring;
+      lockRoot.add(lockMark);
+    }
+    const lock = state.phase === "play" && state.lockId
+      ? state.actors.find(function (a) { return a.id === state.lockId && !a.dead; })
+      : null;
+    lockMark.visible = !!lock;
+    if (!lock) return;
+    const pulse = 1 + Math.sin(state.time * 9.5) * 0.12;
+    lockMark.position.set(lock.x, (lock.z || 0) + 2.35, lock.y);
+    lockMark.scale.setScalar(pulse);
+    lockMark.userData.diamond.rotation.y = state.time * 3.4;
+    lockMark.userData.ring.rotation.z = state.time * 2.2;
   }
 
   function syncFx(state) {
@@ -616,9 +672,12 @@
       syncPickups(state);
       syncBolts(state);
       syncFx(state);
+      syncLockMark(state);
       actorRoot.visible = true;
+      lockRoot.visible = true;
     } else {
       actorRoot.visible = false;
+      if (lockRoot) lockRoot.visible = false;
       Object.keys(boltMeshes).forEach(function (id) {
         boltRoot.remove(boltMeshes[id]);
         delete boltMeshes[id];

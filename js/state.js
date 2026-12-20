@@ -143,6 +143,10 @@
       city: null,
       mapOpen: false,
       nextBoltId: 1,
+      lockId: null,
+      lockT: 0,
+      strongAim: false,
+      autoFire: false,
     };
   }
 
