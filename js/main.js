@@ -41,6 +41,9 @@ window.THREE = THREE;
     flagZ: document.getElementById("flag-zlo"),
     hitmarker: document.getElementById("hitmarker"),
     play: document.getElementById("play-btn"),
+    lockReticle: document.getElementById("lock-reticle"),
+    lockLine: document.getElementById("lock-line"),
+    autoBtn: document.getElementById("btn-auto"),
   };
 
   let last = performance.now();
@@ -159,6 +162,8 @@ window.THREE = THREE;
     ui.hp.style.transform = "scaleX(" + (p.hp / p.maxHp) + ")";
     ui.shield.style.transform = "scaleX(" + ((p.shield || 0) / p.maxShield) + ")";
     ui.hitmarker.classList.toggle("is-on", state.hitmarker > 0);
+    updateLockHud();
+    if (ui.autoBtn) ui.autoBtn.classList.toggle("is-on", !!DVZ.Input.state.autoFire);
 
     if (state.mode === "ctf") {
       ui.flagBox.classList.remove("is-hidden");
@@ -189,8 +194,46 @@ window.THREE = THREE;
 
     let hint = t("hintPc");
     if (DVZ.Input.state.usingGamepad) hint = t("hintPad");
+    else if (DVZ.Input.state.usingTouch) hint = t("hintTouch");
     ui.hint.textContent = hint;
     updateWorldUi();
+  }
+
+  function updateLockHud() {
+    const reticle = ui.lockReticle;
+    const line = ui.lockLine;
+    if (!reticle || !line) return;
+    const lock = state.lockId
+      ? state.actors.find(function (a) { return a.id === state.lockId && !a.dead; })
+      : null;
+    if (!lock || state.phase !== "play") {
+      reticle.classList.remove("is-on");
+      line.classList.remove("is-on");
+      return;
+    }
+    const scr = DVZ.Render.worldToScreen(lock.x, lock.y, (lock.z || 0) + 1.45);
+    if (!scr) {
+      reticle.classList.remove("is-on");
+      line.classList.remove("is-on");
+      return;
+    }
+    reticle.classList.add("is-on");
+    reticle.style.left = scr.x + "px";
+    reticle.style.top = scr.y + "px";
+    const cx = window.innerWidth * 0.5;
+    const cy = window.innerHeight * 0.48;
+    const dx = scr.x - cx;
+    const dy = scr.y - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 36) {
+      line.classList.add("is-on");
+      line.style.left = cx + "px";
+      line.style.top = cy + "px";
+      line.style.width = Math.max(0, dist - 28) + "px";
+      line.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
+    } else {
+      line.classList.remove("is-on");
+    }
   }
 
   function showResults() {
@@ -285,6 +328,16 @@ window.THREE = THREE;
         if (e.target === ui.mapOverlay) setMapOpen(false);
       });
     }
+    if (ui.autoBtn) {
+      ui.autoBtn.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.phase !== "play") return;
+        DVZ.Input.toggleAutoFire();
+        DVZ.AudioFX.click();
+        ui.autoBtn.classList.toggle("is-on", !!DVZ.Input.state.autoFire);
+      });
+    }
     document.addEventListener("visibilitychange", function () {
       last = performance.now();
     });
@@ -300,7 +353,8 @@ window.THREE = THREE;
     return {
       moveX: 0, moveY: 0, lookX: 0, lookY: 0, looking: false,
       fire: false, dash: false, firePressed: false, dashPressed: false,
-      mapPressed: false, pausePressed: false, usingTouch: false,
+      mapPressed: false, pausePressed: false, usingTouch: false, usingGamepad: false,
+      autoFire: false,
       pointer: { down: false, drag: false, x: 0, y: 0 },
     };
   }
@@ -342,6 +396,14 @@ window.THREE = THREE;
         roundLeft: state.roundLeft,
         bolts: state.bolts.length,
         flags: state.flags,
+        lockId: state.lockId,
+        autoFire: !!DVZ.Input.state.autoFire,
+        hitmarker: state.hitmarker,
+        lockScreen: (function () {
+          const lock = state.actors.find(function (a) { return a.id === state.lockId && !a.dead; });
+          if (!lock) return null;
+          return DVZ.Render.worldToScreen(lock.x, lock.y, (lock.z || 0) + 1.45);
+        })(),
         enemies: state.actors.filter(function (a) { return a.team !== p.team && !a.dead; }).map(function (a) {
           return { id: a.id, x: a.x, y: a.y, z: a.z, hp: a.hp };
         }),
@@ -409,15 +471,19 @@ window.THREE = THREE;
       DVZ.Sim.tryFire(state, p, p.angle);
       return global.DVZ.Debug.snapshot();
     },
-    stepFire: function (frames) {
+    stepFire: function (frames, touchAim) {
       const input = idleInput();
       input.fire = true;
+      input.usingTouch = !!touchAim;
       const n = frames || 40;
       for (let i = 0; i < n; i++) {
         DVZ.Sim.step(state, input, 1 / 60);
         input.firePressed = false;
       }
       return global.DVZ.Debug.snapshot();
+    },
+    stepLockFire: function (frames) {
+      return global.DVZ.Debug.stepFire(frames, true);
     },
     stepMove: function (moveX, moveY, frames) {
       const input = idleInput();

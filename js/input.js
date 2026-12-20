@@ -30,6 +30,7 @@
     pausePressed: false,
     usingTouch: false,
     usingGamepad: false,
+    autoFire: false,
     pointer: pointer,
   };
 
@@ -169,10 +170,13 @@
         el.classList.remove("is-down");
         if (e && e.cancelable) e.preventDefault();
       };
-      el.addEventListener("pointerdown", down);
+      el.addEventListener("pointerdown", function (e) {
+        try { el.setPointerCapture(e.pointerId); } catch (err) {}
+        down(e);
+      });
       el.addEventListener("pointerup", up);
       el.addEventListener("pointercancel", up);
-      el.addEventListener("pointerleave", up);
+      if (key !== "fire") el.addEventListener("pointerleave", up);
       el.addEventListener("touchstart", down, { passive: false });
       el.addEventListener("touchend", up, { passive: false });
       el.addEventListener("touchcancel", up, { passive: false });
@@ -245,7 +249,7 @@
     }
 
     const clickFire = !!(pointer.down && !pointer.drag && !state.usingTouch);
-    const fire = !!(keys.Space || touch.buttons.fire || (pad && pad.fire) || clickFire);
+    const fire = !!(keys.Space || touch.buttons.fire || (pad && pad.fire) || clickFire || state.autoFire);
     const dash = !!(keys.ShiftLeft || keys.ShiftRight || touch.buttons.dash || (pad && pad.dash));
     const map = !!(keys.KeyM || (pad && pad.map));
     const pause = !!(keys.Escape || keys.KeyP || (pad && pad.pause));
@@ -293,6 +297,22 @@
     mouseEnabled = !!on;
   }
 
+  function setAutoFire(on) {
+    state.autoFire = !!on;
+    return state.autoFire;
+  }
+
+  function toggleAutoFire() {
+    return setAutoFire(!state.autoFire);
+  }
+
   global.DVZ = global.DVZ || {};
-  global.DVZ.Input = { init: init, poll: poll, state: state, setMouseLook: setMouseLook };
+  global.DVZ.Input = {
+    init: init,
+    poll: poll,
+    state: state,
+    setMouseLook: setMouseLook,
+    setAutoFire: setAutoFire,
+    toggleAutoFire: toggleAutoFire,
+  };
 })(window);
