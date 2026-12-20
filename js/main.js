@@ -13,7 +13,7 @@ window.THREE = THREE;
   state.camera.x = 45;
   state.camera.y = 28;
   state.camera.yaw = 0.2;
-  state.camera.pitch = 0.42;
+  state.camera.pitch = 0.18;
   state.camera.dist = 28;
 
   const ui = {
@@ -32,17 +32,14 @@ window.THREE = THREE;
     mute: document.getElementById("mute"),
     toast: document.getElementById("toast"),
     banner: document.getElementById("banner"),
-    mapBtn: document.getElementById("map-btn"),
-    mapClose: document.getElementById("map-close"),
-    mapOverlay: document.getElementById("map-overlay"),
     worldUi: document.getElementById("world-ui"),
     flagBox: document.getElementById("flagbox"),
     flagD: document.getElementById("flag-dobro"),
     flagZ: document.getElementById("flag-zlo"),
     hitmarker: document.getElementById("hitmarker"),
+    crosshair: document.getElementById("crosshair"),
+    warpFlash: document.getElementById("warp-flash"),
     play: document.getElementById("play-btn"),
-    lockReticle: document.getElementById("lock-reticle"),
-    lockLine: document.getElementById("lock-line"),
     autoBtn: document.getElementById("btn-auto"),
   };
 
@@ -65,18 +62,9 @@ window.THREE = THREE;
   function showTouch() {
     const touchy = usingTouchUi();
     document.body.classList.toggle("touch-ui", touchy);
-    ui.touch.classList.toggle("is-on", state.phase === "play" && touchy && !state.mapOpen);
+    ui.touch.classList.toggle("is-on", state.phase === "play" && touchy);
     if (ui.hint) ui.hint.style.display = touchy ? "none" : "";
-    if (DVZ.Input.setMouseLook) DVZ.Input.setMouseLook(state.phase === "play" && !touchy && !state.mapOpen);
-  }
-
-  function setMapOpen(open) {
-    state.mapOpen = !!open;
-    if (ui.mapOverlay) {
-      ui.mapOverlay.classList.toggle("is-hidden", !state.mapOpen);
-      ui.mapOverlay.setAttribute("aria-hidden", state.mapOpen ? "false" : "true");
-    }
-    showTouch();
+    if (DVZ.Input.setMouseLook) DVZ.Input.setMouseLook(state.phase === "play" && !touchy);
   }
 
   function setPhase(phase) {
@@ -84,7 +72,6 @@ window.THREE = THREE;
     ui.menu.classList.toggle("is-hidden", phase !== "menu");
     ui.hud.classList.toggle("is-hidden", phase !== "play");
     ui.results.classList.toggle("is-hidden", phase !== "results");
-    if (phase !== "play") setMapOpen(false);
     if (phase === "play") state.camera.dist = 6.6;
     showTouch();
   }
@@ -102,6 +89,7 @@ window.THREE = THREE;
     DVZ.AudioFX.unlock();
     DVZ.AudioFX.click();
     DVZ.Sim.startRound(state, state.selectedTeam, state.selectedMode);
+    if (usingTouchUi()) DVZ.Input.setAutoFire(true);
     setPhase("play");
   }
 
@@ -129,11 +117,11 @@ window.THREE = THREE;
   function updateWorldUi() {
     if (!ui.worldUi) return;
     const bits = [];
-    const player = DVZ.Sim.getPlayer(state);
     state.actors.forEach(function (a) {
       if (a.dead || a.isPlayer) return;
-      const near = DVZ.dist(player, a) < 16;
-      if (!(a.hurtT > 0 || near || a.hp < a.maxHp)) return;
+      const aimed = state.lockId === a.id;
+      const damaged = a.hurtT > 0 || a.hp < a.maxHp;
+      if (!(aimed || damaged)) return;
       const scr = DVZ.Render.worldToScreen(a.x, a.y, (a.z || 0) + 2.15);
       if (!scr) return;
       bits.push(
@@ -160,9 +148,10 @@ window.THREE = THREE;
     ui.scoreZ.textContent = String(state.score.zlo);
     ui.timer.textContent = formatTime(state.roundLeft);
     ui.hp.style.transform = "scaleX(" + (p.hp / p.maxHp) + ")";
-    ui.shield.style.transform = "scaleX(" + ((p.shield || 0) / p.maxShield) + ")";
+    ui.shield.style.transform = "scaleX(" + ((p.shield || 0) / Math.max(1, p.maxShield)) + ")";
     ui.hitmarker.classList.toggle("is-on", state.hitmarker > 0);
-    updateLockHud();
+    if (ui.crosshair) ui.crosshair.classList.toggle("is-hot", !!state.reticleHot);
+    if (ui.warpFlash) ui.warpFlash.classList.toggle("is-on", (state.warpFlash || 0) > 0);
     if (ui.autoBtn) ui.autoBtn.classList.toggle("is-on", !!DVZ.Input.state.autoFire);
 
     if (state.mode === "ctf") {
@@ -190,50 +179,11 @@ window.THREE = THREE;
       ui.banner.textContent = "";
     }
 
-    setMapOpen(state.mapOpen);
-
     let hint = t("hintPc");
     if (DVZ.Input.state.usingGamepad) hint = t("hintPad");
     else if (DVZ.Input.state.usingTouch) hint = t("hintTouch");
     ui.hint.textContent = hint;
     updateWorldUi();
-  }
-
-  function updateLockHud() {
-    const reticle = ui.lockReticle;
-    const line = ui.lockLine;
-    if (!reticle || !line) return;
-    const lock = state.lockId
-      ? state.actors.find(function (a) { return a.id === state.lockId && !a.dead; })
-      : null;
-    if (!lock || state.phase !== "play") {
-      reticle.classList.remove("is-on");
-      line.classList.remove("is-on");
-      return;
-    }
-    const scr = DVZ.Render.worldToScreen(lock.x, lock.y, (lock.z || 0) + 1.45);
-    if (!scr) {
-      reticle.classList.remove("is-on");
-      line.classList.remove("is-on");
-      return;
-    }
-    reticle.classList.add("is-on");
-    reticle.style.left = scr.x + "px";
-    reticle.style.top = scr.y + "px";
-    const cx = window.innerWidth * 0.5;
-    const cy = window.innerHeight * 0.48;
-    const dx = scr.x - cx;
-    const dy = scr.y - cy;
-    const dist = Math.hypot(dx, dy);
-    if (dist > 36) {
-      line.classList.add("is-on");
-      line.style.left = cx + "px";
-      line.style.top = cy + "px";
-      line.style.width = Math.max(0, dist - 28) + "px";
-      line.style.transform = "rotate(" + Math.atan2(dy, dx) + "rad)";
-    } else {
-      line.classList.remove("is-on");
-    }
   }
 
   function showResults() {
@@ -255,8 +205,6 @@ window.THREE = THREE;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const input = DVZ.Input.poll();
-
-    if (input.mapPressed && state.phase === "play") setMapOpen(!state.mapOpen);
 
     if (state.phase === "menu") {
       DVZ.Sim.attractStep(state, dt);
@@ -305,29 +253,6 @@ window.THREE = THREE;
         refreshChrome();
       });
     });
-    function toggleMap(e) {
-      if (e) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-      if (state.phase !== "play") return;
-      DVZ.AudioFX.click();
-      setMapOpen(!state.mapOpen);
-    }
-    if (ui.mapBtn) ui.mapBtn.addEventListener("pointerdown", toggleMap);
-    if (ui.mapClose) {
-      ui.mapClose.addEventListener("pointerdown", function (e) {
-        e.preventDefault();
-        e.stopPropagation();
-        DVZ.AudioFX.click();
-        setMapOpen(false);
-      });
-    }
-    if (ui.mapOverlay) {
-      ui.mapOverlay.addEventListener("pointerdown", function (e) {
-        if (e.target === ui.mapOverlay) setMapOpen(false);
-      });
-    }
     if (ui.autoBtn) {
       ui.autoBtn.addEventListener("pointerdown", function (e) {
         e.preventDefault();
@@ -353,7 +278,7 @@ window.THREE = THREE;
     return {
       moveX: 0, moveY: 0, lookX: 0, lookY: 0, looking: false,
       fire: false, dash: false, firePressed: false, dashPressed: false,
-      mapPressed: false, pausePressed: false, usingTouch: false, usingGamepad: false,
+      pausePressed: false, usingTouch: false, usingGamepad: false,
       autoFire: false,
       pointer: { down: false, drag: false, x: 0, y: 0 },
     };
@@ -382,30 +307,38 @@ window.THREE = THREE;
         y: p.y,
         z: p.z,
         hp: p.hp,
+        maxHp: p.maxHp,
         shield: p.shield,
+        maxShield: p.maxShield,
         dead: p.dead,
         carrying: p.carrying,
         ground: ground,
         soleY: DVZ.Render.playerSoleY(state),
         screen: DVZ.Render.playerScreen(state),
         yaw: state.camera.yaw,
+        pitch: state.camera.pitch,
+        angle: p.angle,
         world: { w: DVZ.WORLD.w, h: DVZ.WORLD.h },
         muted: state.muted,
         score: { dobro: state.score.dobro, zlo: state.score.zlo },
-        mapOpen: state.mapOpen,
         roundLeft: state.roundLeft,
         bolts: state.bolts.length,
+        lastBolt: state.bolts.length ? {
+          vx: state.bolts[state.bolts.length - 1].vx,
+          vy: state.bolts[state.bolts.length - 1].vy,
+          vz: state.bolts[state.bolts.length - 1].vz,
+        } : null,
         flags: state.flags,
         lockId: state.lockId,
+        reticleHot: !!state.reticleHot,
         autoFire: !!DVZ.Input.state.autoFire,
         hitmarker: state.hitmarker,
-        lockScreen: (function () {
-          const lock = state.actors.find(function (a) { return a.id === state.lockId && !a.dead; });
-          if (!lock) return null;
-          return DVZ.Render.worldToScreen(lock.x, lock.y, (lock.z || 0) + 1.45);
-        })(),
+        camera: DVZ.Render.cameraState(state),
+        pads: (state.city.pads || []).length,
+        portals: state.city.portals || [],
+        boosts: (state.city.boosts || []).length,
         enemies: state.actors.filter(function (a) { return a.team !== p.team && !a.dead; }).map(function (a) {
-          return { id: a.id, x: a.x, y: a.y, z: a.z, hp: a.hp };
+          return { id: a.id, x: a.x, y: a.y, z: a.z, hp: a.hp, maxHp: a.maxHp };
         }),
       };
     },
@@ -413,6 +346,7 @@ window.THREE = THREE;
       state.selectedTeam = team || "dobro";
       state.selectedMode = mode || "ctf";
       DVZ.Sim.startRound(state, state.selectedTeam, state.selectedMode);
+      if (usingTouchUi()) DVZ.Input.setAutoFire(true);
       setPhase("play");
       return global.DVZ.Debug.snapshot();
     },
@@ -436,6 +370,16 @@ window.THREE = THREE;
       p.vx = 0;
       p.vy = 0;
       p.vz = 0;
+      p.portalCd = 0;
+      state.camera.x = x;
+      state.camera.y = y;
+      return global.DVZ.Debug.snapshot();
+    },
+    look: function (yaw, pitch) {
+      if (yaw != null) state.camera.yaw = yaw;
+      if (pitch != null) state.camera.pitch = pitch;
+      const p = DVZ.Sim.getPlayer(state);
+      p.angle = Math.PI / 2 - state.camera.yaw;
       return global.DVZ.Debug.snapshot();
     },
     grabEnemyFlag: function () {
@@ -448,27 +392,39 @@ window.THREE = THREE;
       DVZ.Sim.step(state, idleInput(), 1 / 60);
       return global.DVZ.Debug.snapshot();
     },
-    placeEnemyNear: function () {
+    placeEnemyNear: function (elevated) {
       const p = DVZ.Sim.getPlayer(state);
       const enemy = state.actors.find(function (a) { return a.team !== p.team && !a.dead; });
       if (!enemy) return global.DVZ.Debug.snapshot();
-      enemy.x = p.x + Math.cos(p.angle) * 6.5;
-      enemy.y = p.y + Math.sin(p.angle) * 6.5;
-      enemy.z = p.z;
+      if (elevated) {
+        enemy.x = 45;
+        enemy.y = 6.15;
+        enemy.z = 3.35;
+      } else {
+        enemy.x = p.x + Math.cos(p.angle) * 6.5;
+        enemy.y = p.y + Math.sin(p.angle) * 6.5;
+        enemy.z = p.z;
+      }
       enemy.vx = 0;
       enemy.vy = 0;
-      enemy.hp = 100;
+      enemy.hp = enemy.maxHp;
       enemy.shield = 0;
       enemy.holdT = 12;
-      p.angle = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+      enemy.spawnProtT = 0;
+      const dx = enemy.x - p.x;
+      const dy = enemy.y - p.y;
+      p.angle = Math.atan2(dy, dx);
       state.camera.yaw = Math.PI / 2 - p.angle;
+      const horiz = Math.hypot(dx, dy) || 1;
+      state.camera.pitch = -Math.atan2(((enemy.z || 0) + 1.18) - ((p.z || 0) + 1.22), horiz);
       return { enemyHp: enemy.hp, snapshot: global.DVZ.Debug.snapshot() };
     },
     fireNow: function () {
       const p = DVZ.Sim.getPlayer(state);
       p.fireCd = 0;
       p.meleeCd = 0;
-      DVZ.Sim.tryFire(state, p, p.angle);
+      p.spawnProtT = 0;
+      DVZ.Sim.tryFire(state, p, p.angle, state.camera.pitch);
       return global.DVZ.Debug.snapshot();
     },
     stepFire: function (frames, touchAim) {
@@ -482,9 +438,6 @@ window.THREE = THREE;
       }
       return global.DVZ.Debug.snapshot();
     },
-    stepLockFire: function (frames) {
-      return global.DVZ.Debug.stepFire(frames, true);
-    },
     stepMove: function (moveX, moveY, frames) {
       const input = idleInput();
       input.moveX = moveX;
@@ -493,9 +446,21 @@ window.THREE = THREE;
       for (let i = 0; i < n; i++) DVZ.Sim.step(state, input, 1 / 60);
       return global.DVZ.Debug.snapshot();
     },
-    setMap: function (open) {
-      setMapOpen(!!open);
-      return { mapOpen: state.mapOpen };
+    usePortal: function () {
+      const portal = (state.city.portals || [])[0];
+      if (!portal) return global.DVZ.Debug.snapshot();
+      const p = DVZ.Sim.getPlayer(state);
+      p.x = portal.x;
+      p.y = portal.y;
+      p.z = portal.z || 0;
+      p.portalCd = 0;
+      DVZ.Sim.step(state, idleInput(), 1 / 60);
+      return global.DVZ.Debug.snapshot();
+    },
+    stepCamera: function (frames) {
+      const n = frames || 20;
+      for (let i = 0; i < n; i++) DVZ.Render.draw(canvas, state);
+      return DVZ.Render.cameraState(state);
     },
   };
 })(window);

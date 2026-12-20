@@ -58,6 +58,8 @@
       platforms: [],
       ramps: [],
       pads: [],
+      boosts: [],
+      portals: [],
       lights: [],
       covers: [],
       skyline: [],
@@ -85,7 +87,10 @@
         { id: 3, kind: "medkit", x: 63.5, y: 37.6 },
         { id: 4, kind: "shield", x: 63.5, y: 18.4 },
         { id: 5, kind: "power", x: 45, y: 28 },
+        { id: 6, kind: "overcharge", x: 45, y: 6.15 },
+        { id: 7, kind: "overcharge", x: 45, y: 49.85 },
       ],
+      layout: 3,
     };
 
     addBox(city, { x: 0, y: 0, w: WORLD.w, h: 1.35, top: 7.4, kind: "wall" });
@@ -153,6 +158,20 @@
     city.pads.push({ x: 60.8, y: 42.4, r: 1.25, boostX: -1.4, boostY: 7.4, boostZ: 15.4 });
     city.pads.push({ x: 29.2, y: 42.4, r: 1.25, boostX: 1.4, boostY: 7.4, boostZ: 15.4 });
     city.pads.push({ x: 60.8, y: 13.6, r: 1.25, boostX: -1.4, boostY: -7.4, boostZ: 15.4 });
+    city.pads.push({ x: 45.0, y: 12.1, r: 1.2, boostX: 0, boostY: -8.4, boostZ: 16.2 });
+    city.pads.push({ x: 45.0, y: 43.9, r: 1.2, boostX: 0, boostY: 8.4, boostZ: 16.2 });
+
+    city.boosts.push({ x: 33.4, y: 26.4, w: 5.6, h: 1.35, dx: 1, dy: 0 });
+    city.boosts.push({ x: 51.0, y: 28.25, w: 5.6, h: 1.35, dx: -1, dy: 0 });
+    city.boosts.push({ x: 37.6, y: 16.4, w: 1.35, h: 4.4, dx: 0, dy: -1 });
+    city.boosts.push({ x: 51.05, y: 35.2, w: 1.35, h: 4.4, dx: 0, dy: 1 });
+
+    city.portals.push({
+      id: 1, pair: 2, x: 20.6, y: 21.4, z: 0, exitX: 22.4, exitY: 21.4, hue: 0x7af0ff,
+    });
+    city.portals.push({
+      id: 2, pair: 1, x: 69.4, y: 49.85, z: 3.35, exitX: 67.4, exitY: 49.85, hue: 0xc084fc,
+    });
 
     const lampSpots = [
       [18, 10], [36, 10], [54, 10], [72, 10],
@@ -305,6 +324,89 @@
     return null;
   }
 
+  function boostAt(city, x, y) {
+    if (!city.boosts) return null;
+    for (let i = 0; i < city.boosts.length; i++) {
+      const b = city.boosts[i];
+      if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return b;
+    }
+    return null;
+  }
+
+  function portalAt(city, x, y, z) {
+    if (!city.portals) return null;
+    for (let i = 0; i < city.portals.length; i++) {
+      const p = city.portals[i];
+      if (Math.hypot(x - p.x, y - p.y) > 1.35) continue;
+      if (Math.abs((z || 0) - (p.z || 0)) > 1.55) continue;
+      return p;
+    }
+    return null;
+  }
+
+  function portalById(city, id) {
+    if (!city.portals) return null;
+    for (let i = 0; i < city.portals.length; i++) {
+      if (city.portals[i].id === id) return city.portals[i];
+    }
+    return null;
+  }
+
+  function cameraOccluded(city, x, y, z, radius) {
+    const r = radius == null ? 0.34 : radius;
+    const margin = 1.35 + r + 0.22;
+    if (x < margin || y < margin || x > WORLD.w - margin || y > WORLD.h - margin) return true;
+    const feet = z == null ? 1.4 : z;
+    for (let i = 0; i < city.colliders.length; i++) {
+      const c = city.colliders[i];
+      const top = c.top || 4;
+      if (c.kind === "wall" || c.kind === "base") {
+        if (hitsCollider(x, y, r + 0.12, c)) return true;
+        continue;
+      }
+      if (feet - r > top + 0.08) continue;
+      if (hitsCollider(x, y, r, c)) return true;
+    }
+    for (let i = 0; i < city.platforms.length; i++) {
+      const p = city.platforms[i];
+      if (!pointInRect(x, y, { x: p.x - r, y: p.y - r, w: p.w + r * 2, h: p.h + r * 2 })) continue;
+      if (feet + r > p.height - 0.55 && feet - r < p.height + 0.7) return true;
+      if (feet < p.height - 0.12 && feet > 0.15) return true;
+    }
+    return false;
+  }
+
+  function resolveCameraArm(city, from, to, radius) {
+    const r = radius == null ? 0.34 : radius;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const len = Math.hypot(dx, dy, dz) || 0.001;
+    const steps = Math.max(10, Math.ceil(len / 0.22));
+    let last = { x: from.x, y: from.y, z: from.z, t: 0 };
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const x = from.x + dx * t;
+      const y = from.y + dy * t;
+      const z = from.z + dz * t;
+      if (cameraOccluded(city, x, y, z, r)) {
+        const back = Math.max(0, last.t - 0.18 / len);
+        return {
+          x: from.x + dx * back,
+          y: from.y + dy * back,
+          z: from.z + dz * back,
+          hit: true,
+          t: back,
+        };
+      }
+      last = { x: x, y: y, z: z, t: t };
+    }
+    if (cameraOccluded(city, to.x, to.y, to.z, r)) {
+      return { x: last.x, y: last.y, z: last.z, hit: true, t: last.t };
+    }
+    return { x: to.x, y: to.y, z: to.z, hit: false, t: 1 };
+  }
+
   function hasLos(city, a, b) {
     const steps = 10;
     for (let i = 1; i < steps; i++) {
@@ -326,7 +428,12 @@
   DVZ.resolveMove3 = resolveMove3;
   DVZ.findOpenSpot = findOpenSpot;
   DVZ.padAt = padAt;
+  DVZ.boostAt = boostAt;
+  DVZ.portalAt = portalAt;
+  DVZ.portalById = portalById;
   DVZ.hasLos = hasLos;
+  DVZ.cameraOccluded = cameraOccluded;
+  DVZ.resolveCameraArm = resolveCameraArm;
   DVZ.mulberry32 = mulberry32;
   DVZ.updateCars = function () {};
   DVZ.inWater = function () { return false; };

@@ -12,9 +12,6 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.json">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/game.css">
 </head>
 <body>
@@ -71,26 +68,19 @@
         <span class="flag-ico zlo" id="flag-zlo">🚩</span>
       </div>
       <div class="top-right">
-        <button class="hud-btn" id="map-btn" type="button" data-i18n="mapBtn">🗺 MAPA</button>
         <button class="hud-btn mute" id="mute" type="button" data-i18n-aria="muteAria" aria-label="Prepínač zvuku">🔊</button>
       </div>
     </div>
+    <canvas id="radar" class="radar" width="128" height="128" aria-hidden="true"></canvas>
     <div class="crosshair" id="crosshair" aria-hidden="true"></div>
     <div class="hitmarker" id="hitmarker" aria-hidden="true"></div>
-    <div class="lock-reticle" id="lock-reticle" aria-hidden="true">
-      <i class="lock-diamond"></i>
-      <b class="lock-bracket tl"></b>
-      <b class="lock-bracket tr"></b>
-      <b class="lock-bracket bl"></b>
-      <b class="lock-bracket br"></b>
-    </div>
-    <div class="lock-line" id="lock-line" aria-hidden="true"></div>
     <button class="auto-pill" id="btn-auto" type="button" data-i18n="autoFire">AUTO</button>
-    <div class="hint" id="hint">WASD pohyb · myš/Q-E kamera · klik/Space streľba · Shift šprint · M mapa</div>
+    <div class="hint" id="hint">WASD pohyb · myš/Q-E kamera · klik/Space streľba · Shift šprint</div>
     <div class="vitals">
       <div class="vital-row"><small data-i18n="hp">HP</small><div class="hpbar" aria-hidden="true"><i id="hp"></i></div></div>
       <div class="vital-row"><small data-i18n="shield">ŠTÍT</small><div class="shieldbar" aria-hidden="true"><i id="shield"></i></div></div>
     </div>
+    <div id="warp-flash" class="warp-flash" aria-hidden="true"></div>
     <div id="toast" class="toast" aria-live="polite"></div>
     <div id="banner" class="banner" aria-live="polite"></div>
     <div id="world-ui" class="world-ui"></div>
@@ -100,16 +90,6 @@
     <div id="stick"><div id="stick-knob"></div></div>
     <button class="tbtn fire" id="btn-fire" type="button" data-i18n="fire">STREĽBA</button>
     <button class="tbtn dash" id="btn-dash" type="button" data-i18n="dash">ŠPRINT</button>
-  </div>
-
-  <div id="map-overlay" class="map-overlay is-hidden" aria-hidden="true">
-    <div class="map-panel">
-      <div class="map-head">
-        <strong data-i18n="mapTitle">Taktická mapa arény</strong>
-        <button class="hud-btn" id="map-close" type="button" data-i18n="mapClose">Zavrieť</button>
-      </div>
-      <canvas id="tactical-map" width="960" height="600" aria-label="Taktická mapa arény"></canvas>
-    </div>
   </div>
 
   <section id="results" class="overlay is-hidden">

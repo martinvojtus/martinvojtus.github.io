@@ -165,6 +165,13 @@
       noiseBurst(0.05, 0.02, 900, 3200);
     },
     hit: function () { tone(980, 0.045, "square", 0.03, 420); noiseBurst(0.04, 0.025, 1400, 3800); },
+    hitTick: function () { tone(1480, 0.035, "square", 0.034, 920); tone(1860, 0.028, "triangle", 0.02, 1240); },
+    warp: function () {
+      tone(220, 0.28, "sawtooth", 0.03, 880);
+      tone(660, 0.22, "sine", 0.024, 180);
+      noiseBurst(0.22, 0.045, 500, 2800);
+    },
+    boost: function () { tone(280, 0.16, "sawtooth", 0.026, 640); noiseBurst(0.12, 0.03, 600, 2200); },
     melee: function () { noiseBurst(0.1, 0.05, 200, 1600); tone(140, 0.12, "sawtooth", 0.03, 60); },
     ko: function () {
       noiseBurst(0.22, 0.06, 80, 1400);

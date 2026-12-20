@@ -5,6 +5,7 @@
   const keys = Object.create(null);
   const pointer = { x: 0, y: 0, down: false, drag: false, lx: 0, ly: 0 };
   const look = { x: 0, y: 0, active: false, id: null, ox: 0, oy: 0 };
+  const fireDrag = { active: false, id: null, ox: 0, oy: 0 };
   const mouseLook = { x: 0, y: 0 };
   const touch = {
     active: false,
@@ -26,7 +27,6 @@
     dash: false,
     firePressed: false,
     dashPressed: false,
-    mapPressed: false,
     pausePressed: false,
     usingTouch: false,
     usingGamepad: false,
@@ -34,7 +34,7 @@
     pointer: pointer,
   };
 
-  let prev = { fire: false, dash: false, map: false, pause: false };
+  let prev = { fire: false, dash: false, pause: false };
   let mouseEnabled = true;
 
   function isTypingTarget(el) {
@@ -57,6 +57,26 @@
     });
   }
 
+  function beginLook(id, x, y) {
+    look.active = true;
+    look.id = id;
+    look.ox = x;
+    look.oy = y;
+    state.usingTouch = true;
+  }
+
+  function endLook(id) {
+    if (look.id != null && id != null && look.id !== id) return;
+    look.active = false;
+    look.id = null;
+  }
+
+  function addLook(dx, dy) {
+    if (Math.hypot(dx, dy) > 2) pointer.drag = true;
+    look.x += dx;
+    look.y += dy * 0.72;
+  }
+
   function bindPointer(canvas) {
     canvas.addEventListener("pointermove", function (e) {
       const rect = canvas.getBoundingClientRect();
@@ -72,19 +92,23 @@
       pointer.lx = e.clientX;
       pointer.ly = e.clientY;
       if (e.pointerType === "touch" && e.clientX > window.innerWidth * 0.42) {
-        look.active = true;
-        look.ox = e.clientX;
-        look.oy = e.clientY;
-        state.usingTouch = true;
+        beginLook(e.pointerId, e.clientX, e.clientY);
+        try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
       }
     });
     window.addEventListener("pointermove", function (e) {
-      if (look.active) {
+      if (fireDrag.active && (fireDrag.id == null || e.pointerId === fireDrag.id)) {
+        const dx = e.clientX - fireDrag.ox;
+        const dy = e.clientY - fireDrag.oy;
+        addLook(dx, dy);
+        fireDrag.ox = e.clientX;
+        fireDrag.oy = e.clientY;
+        return;
+      }
+      if (look.active && (look.id == null || e.pointerId === look.id)) {
         const dx = e.clientX - look.ox;
         const dy = e.clientY - look.oy;
-        if (Math.hypot(dx, dy) > 3) pointer.drag = true;
-        look.x += dx;
-        look.y += dy;
+        addLook(dx, dy);
         look.ox = e.clientX;
         look.oy = e.clientY;
         return;
@@ -94,9 +118,21 @@
         mouseLook.y += e.movementY || 0;
       }
     });
-    window.addEventListener("pointerup", function () {
+    window.addEventListener("pointerup", function (e) {
+      if (fireDrag.active && (fireDrag.id == null || e.pointerId === fireDrag.id)) {
+        fireDrag.active = false;
+        fireDrag.id = null;
+      }
+      if (look.active && (look.id == null || e.pointerId === look.id)) endLook(e.pointerId);
+      if (!look.active && !fireDrag.active) pointer.down = false;
+    });
+    window.addEventListener("pointercancel", function (e) {
+      if (fireDrag.id == null || e.pointerId === fireDrag.id) {
+        fireDrag.active = false;
+        fireDrag.id = null;
+      }
+      endLook(e.pointerId);
       pointer.down = false;
-      look.active = false;
     });
   }
 
@@ -163,11 +199,22 @@
         touch.buttons[key] = true;
         state.usingTouch = true;
         el.classList.add("is-down");
+        if (key === "fire") {
+          const src = e.changedTouches ? e.changedTouches[0] : e;
+          fireDrag.active = true;
+          fireDrag.id = e.pointerId != null ? e.pointerId : null;
+          fireDrag.ox = src.clientX;
+          fireDrag.oy = src.clientY;
+        }
         if (e.cancelable) e.preventDefault();
       };
       const up = function (e) {
         touch.buttons[key] = false;
         el.classList.remove("is-down");
+        if (key === "fire") {
+          fireDrag.active = false;
+          fireDrag.id = null;
+        }
         if (e && e.cancelable) e.preventDefault();
       };
       el.addEventListener("pointerdown", function (e) {
@@ -217,7 +264,6 @@
       lookY: ly,
       fire: btn(0) || btn(7),
       dash: btn(1),
-      map: btn(3),
       pause: btn(9),
       active: Math.abs(mx) + Math.abs(my) + dpadX + dpadY > 0 || btn(0) || btn(1) || btn(7),
     };
@@ -249,9 +295,8 @@
     }
 
     const clickFire = !!(pointer.down && !pointer.drag && !state.usingTouch);
-    const fire = !!(keys.Space || touch.buttons.fire || (pad && pad.fire) || clickFire || state.autoFire);
+    const fire = !!(keys.Space || touch.buttons.fire || (pad && pad.fire) || clickFire);
     const dash = !!(keys.ShiftLeft || keys.ShiftRight || touch.buttons.dash || (pad && pad.dash));
-    const map = !!(keys.KeyM || (pad && pad.map));
     const pause = !!(keys.Escape || keys.KeyP || (pad && pad.pause));
 
     let lookX = look.x + mouseLook.x;
@@ -262,6 +307,8 @@
     mouseLook.y = 0;
     if (keys.KeyQ) lookX -= 8;
     if (keys.KeyE) lookX += 8;
+    if (keys.KeyR) lookY -= 6;
+    if (keys.KeyF) lookY += 6;
     if (pad) {
       lookX += pad.lookX * 14;
       lookY += pad.lookY * 10;
@@ -270,14 +317,13 @@
     state.moveY = my;
     state.lookX = lookX;
     state.lookY = lookY;
-    state.looking = Math.abs(lookX) + Math.abs(lookY) > 0.2 || look.active;
+    state.looking = Math.abs(lookX) + Math.abs(lookY) > 0.2 || look.active || fireDrag.active;
     state.fire = fire;
     state.dash = dash;
     state.firePressed = fire && !prev.fire;
     state.dashPressed = dash && !prev.dash;
-    state.mapPressed = map && !prev.map;
     state.pausePressed = pause && !prev.pause;
-    prev = { fire: fire, dash: dash, map: map, pause: pause };
+    prev = { fire: fire, dash: dash, pause: pause };
     return state;
   }
 

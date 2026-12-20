@@ -11,9 +11,11 @@ Otvor `index.html` cez Pages alebo lokálny static server. Three.js je vo `vendo
 
 ## Ovládanie
 
-- Mobil: ľavý joystick, pravá strana otáča kameru, drž STREĽBA pre zámok a dávku, AUTO zapne automatickú streľbu, ŠPRINT
-- PC: WASD alebo šípky, myš alebo Q/E kamera, klik alebo Space streľba s jemnou asistenciou, Shift šprint, M mapa
-- Gamepad: ľavá páčka pohyb, pravá kamera, RT/A streľba so zámkom, B šprint
+- Mobil: ľavý joystick, pravá strana otáča kameru (yaw + jemný pitch), drž STREĽBA a ťahaj pre súčasné mierenie, AUTO je predvolene zapnuté, ŠPRINT
+- PC: WASD alebo šípky, myš alebo Q/E kamera, klik alebo Space streľba s 3D asistenciou, Shift šprint
+- Gamepad: ľavá páčka pohyb, pravá kamera, RT/A streľba, B šprint
+
+Aréna má odrazové mostíky, zrýchľovacie pásy, červie diery a preťaženie na vyvýšených ochozoch. Radar v rohu je len na čítanie.
 
 Jazyk SK | EN je na úvodnej obrazovke. Zvuk sa odomkne prvým ťuknutím a dá sa stlmiť tlačidlom 🔊/🔇.
 

@@ -21,8 +21,10 @@
   let boltMeshes = {};
   let lampLights = [];
   let lampIndex = [];
-  let mapCanvas = null;
-  let mapCtx = null;
+  let builtLayout = null;
+  let radarCanvas = null;
+  let radarCtx = null;
+  let portalMeshes = [];
   const tex = {};
   const mats = {};
 
@@ -65,8 +67,8 @@
     scene.add(fxRoot);
     scene.add(boltRoot);
     scene.add(lockRoot);
-    mapCanvas = document.getElementById("tactical-map");
-    mapCtx = mapCanvas ? mapCanvas.getContext("2d") : null;
+    radarCanvas = document.getElementById("radar");
+    radarCtx = radarCanvas ? radarCanvas.getContext("2d") : null;
     buildTextures();
   }
 
@@ -232,6 +234,7 @@
     while (arenaRoot.children.length) arenaRoot.remove(arenaRoot.children[0]);
     pickupMeshes = {};
     flagMeshes = {};
+    portalMeshes = [];
     lampIndex = city.lights.slice();
 
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(WORLD.w, WORLD.h), mats.asphalt);
@@ -315,6 +318,47 @@
       arenaRoot.add(ring);
     });
 
+    (city.boosts || []).forEach(function (b) {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(b.w, 0.06, b.h),
+        new THREE.MeshPhongMaterial({ color: 0x143044, emissive: 0x1ec8ff, emissiveIntensity: 0.85, shininess: 70 })
+      );
+      strip.position.set(b.x + b.w * 0.5, 0.04, b.y + b.h * 0.5);
+      arenaRoot.add(strip);
+      const chev = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.55, 3),
+        mats.cyan
+      );
+      chev.rotation.x = Math.PI / 2;
+      chev.rotation.z = Math.atan2(b.dx || 0, b.dy || 0);
+      chev.position.set(b.x + b.w * 0.5, 0.12, b.y + b.h * 0.5);
+      arenaRoot.add(chev);
+    });
+
+    (city.portals || []).forEach(function (p) {
+      const g = new THREE.Group();
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.15, 0.09, 8, 22),
+        new THREE.MeshBasicMaterial({ color: p.hue || 0x7af0ff })
+      );
+      const core = new THREE.Mesh(
+        new THREE.CircleGeometry(1.02, 20),
+        new THREE.MeshBasicMaterial({ color: p.hue || 0x7af0ff, transparent: true, opacity: 0.38, side: THREE.DoubleSide })
+      );
+      const swirl = new THREE.Mesh(
+        new THREE.TorusGeometry(0.62, 0.05, 6, 16),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })
+      );
+      g.add(ring);
+      g.add(core);
+      g.add(swirl);
+      g.position.set(p.x, (p.z || 0) + 1.25, p.y);
+      g.userData.swirl = swirl;
+      g.userData.core = core;
+      arenaRoot.add(g);
+      portalMeshes.push(g);
+    });
+
     addBaseDressing(city, "dobro");
     addBaseDressing(city, "zlo");
 
@@ -338,6 +382,7 @@
     });
 
     builtSeed = city.seed;
+    builtLayout = city.layout || 1;
   }
 
   function addBaseDressing(city, team) {
@@ -409,7 +454,7 @@
     state.pickups.forEach(function (p) {
       if (!pickupMeshes[p.id]) {
         const g = new THREE.Group();
-        const color = p.kind === "medkit" ? 0x7dffb3 : p.kind === "power" ? 0xf4d27a : 0x5ce1ff;
+        const color = p.kind === "medkit" ? 0x7dffb3 : (p.kind === "power" || p.kind === "overcharge") ? 0xf4d27a : 0x5ce1ff;
         const item = new THREE.Mesh(
           p.kind === "medkit" ? new THREE.BoxGeometry(0.55, 0.38, 0.55) : new THREE.OctahedronGeometry(0.38),
           new THREE.MeshBasicMaterial({ color: color })
@@ -424,7 +469,7 @@
         g.add(item);
         g.add(ring);
         g.userData.item = item;
-        const z = DVZ.supportHeight(state.city, p.x, p.y, 2);
+        const z = DVZ.supportHeight(state.city, p.x, p.y, 8);
         g.position.set(p.x, z, p.y);
         actorRoot.add(g);
         pickupMeshes[p.id] = g;
@@ -564,79 +609,147 @@
     });
   }
 
-  function placeCamera(state) {
+  function desiredCameraPose(state, dist) {
     const cam = state.camera;
-    let dist = state.phase === "menu" ? (cam.dist || 28) : 7.6;
-    const pitch = state.phase === "play" ? Math.min(Math.max(cam.pitch || 0.36, 0.22), 0.62) : (cam.pitch || 0.42);
+    const pitch = state.phase === "play" ? DVZ.clamp(cam.pitch || 0.16, -0.42, 0.52) : (cam.pitch || 0.42);
     const yaw = cam.yaw || 0;
     const targetY = state.phase === "play" ? ((DVZ.Sim.getPlayer(state).z || 0) + 1.42) : 6.5;
-    if (state.city && state.phase === "play") {
-      for (let d = dist; d > 4.6; d -= 0.35) {
-        const tx = cam.x - Math.sin(yaw) * Math.cos(pitch) * d;
-        const tz = cam.y - Math.cos(yaw) * Math.cos(pitch) * d;
-        const camFeet = targetY + Math.sin(pitch) * d - 0.55;
-        if (!DVZ.blocked3(state.city, tx, tz, 0.28, Math.max(0.4, camFeet))) {
-          dist = d;
-          break;
-        }
+    const shoulder = state.phase === "play" ? Math.min(0.72, 0.28 + dist * 0.08) : 0;
+    const cp = Math.cos(pitch);
+    const lift = state.phase === "play" && dist < 2.4 ? (2.4 - dist) * 0.62 : 0;
+    return {
+      x: cam.x - Math.sin(yaw) * cp * dist + Math.cos(yaw) * shoulder,
+      y: cam.y - Math.cos(yaw) * cp * dist - Math.sin(yaw) * shoulder,
+      z: targetY + Math.sin(pitch) * dist + lift,
+      yaw: yaw,
+      pitch: pitch,
+      targetY: targetY,
+      shoulder: shoulder,
+    };
+  }
+
+  function placeCamera(state) {
+    const cam = state.camera;
+    const want = state.phase === "menu" ? (cam.dist || 28) : 7.6;
+    const poseWant = desiredCameraPose(state, want);
+    let dist = want;
+    if (state.city && state.phase === "play" && DVZ.resolveCameraArm) {
+      const from = {
+        x: cam.x,
+        y: cam.y,
+        z: poseWant.targetY,
+      };
+      const hit = DVZ.resolveCameraArm(state.city, from, { x: poseWant.x, y: poseWant.y, z: poseWant.z }, 0.36);
+      dist = Math.max(0.55, want * (hit.t == null ? 1 : hit.t));
+    }
+    const prev = cam.arm == null ? dist : cam.arm;
+    const pullingIn = dist < prev;
+    cam.arm = prev + (dist - prev) * (pullingIn ? 0.62 : 0.16);
+    if (pullingIn && dist < cam.arm) cam.arm = dist;
+    const pose = desiredCameraPose(state, cam.arm);
+    let cx = pose.x;
+    let cy = pose.z;
+    let cz = pose.y;
+    if (state.city && state.phase === "play" && DVZ.cameraOccluded) {
+      let guard = 0;
+      while (guard < 16 && DVZ.cameraOccluded(state.city, cx, cz, cy, 0.38)) {
+        cam.arm = Math.max(0.42, cam.arm - 0.22);
+        const pulled = desiredCameraPose(state, cam.arm);
+        cx = pulled.x;
+        cy = pulled.z;
+        cz = pulled.y;
+        guard += 1;
+      }
+      const m = 1.95;
+      cx = DVZ.clamp(cx, m, WORLD.w - m);
+      cz = DVZ.clamp(cz, m, WORLD.h - m);
+      if (DVZ.cameraOccluded(state.city, cx, cz, cy, 0.38)) {
+        cx = DVZ.clamp(cam.x + Math.sin(pose.yaw) * 0.35, m, WORLD.w - m);
+        cz = DVZ.clamp(cam.y + Math.cos(pose.yaw) * 0.35, m, WORLD.h - m);
+        cy = pose.targetY + 0.55;
+        cam.arm = 0.42;
       }
     }
     const shake = state.shake || 0;
-    const shoulder = state.phase === "play" ? 0.72 : 0;
-    const cx = cam.x - Math.sin(yaw) * Math.cos(pitch) * dist + Math.cos(yaw) * shoulder + (Math.random() - 0.5) * shake;
-    const cz = cam.y - Math.cos(yaw) * Math.cos(pitch) * dist - Math.sin(yaw) * shoulder + (Math.random() - 0.5) * shake;
-    const cy = targetY + Math.sin(pitch) * dist;
-    camera.position.set(cx, cy, cz);
-    camera.lookAt(cam.x + Math.cos(yaw) * shoulder * 0.35, targetY, cam.y - Math.sin(yaw) * shoulder * 0.35);
+    camera.position.set(
+      cx + (Math.random() - 0.5) * shake,
+      cy + (Math.random() - 0.5) * shake * 0.4,
+      cz + (Math.random() - 0.5) * shake
+    );
+    if (state.phase === "play") {
+      const look = 16;
+      const cp = Math.cos(pose.pitch);
+      camera.lookAt(
+        cam.x + Math.sin(pose.yaw) * cp * look + Math.cos(pose.yaw) * pose.shoulder * 0.2,
+        pose.targetY - Math.sin(pose.pitch) * look,
+        cam.y + Math.cos(pose.yaw) * cp * look - Math.sin(pose.yaw) * pose.shoulder * 0.2
+      );
+    } else {
+      camera.lookAt(cam.x, pose.targetY, cam.y);
+    }
+    cam.x3 = camera.position.x;
+    cam.y3 = camera.position.z;
+    cam.z3 = camera.position.y;
   }
 
-  function drawTactical(state) {
-    if (!mapCtx || !state.mapOpen || state.phase !== "play") return;
-    const mw = mapCanvas.width;
-    const mh = mapCanvas.height;
-    mapCtx.fillStyle = "#070b12";
-    mapCtx.fillRect(0, 0, mw, mh);
-    const pad = 28;
-    const sx = (mw - pad * 2) / WORLD.w;
-    const sy = (mh - pad * 2) / WORLD.h;
-    const s = Math.min(sx, sy);
+  function drawRadar(state) {
+    if (!radarCtx || state.phase !== "play" || !state.city) return;
+    const mw = radarCanvas.width;
+    const mh = radarCanvas.height;
+    radarCtx.clearRect(0, 0, mw, mh);
+    radarCtx.fillStyle = "rgba(7, 11, 18, 0.78)";
+    radarCtx.beginPath();
+    radarCtx.arc(mw * 0.5, mh * 0.5, mw * 0.48, 0, Math.PI * 2);
+    radarCtx.fill();
+    radarCtx.strokeStyle = "rgba(244, 210, 122, 0.45)";
+    radarCtx.lineWidth = 2;
+    radarCtx.stroke();
+    const pad = 10;
+    const s = Math.min((mw - pad * 2) / WORLD.w, (mh - pad * 2) / WORLD.h);
     const ox = (mw - WORLD.w * s) * 0.5;
     const oy = (mh - WORLD.h * s) * 0.5;
-    mapCtx.fillStyle = "#152033";
-    mapCtx.fillRect(ox, oy, WORLD.w * s, WORLD.h * s);
-    mapCtx.fillStyle = "rgba(92,225,255,0.18)";
-    mapCtx.fillRect(ox + 3 * s, oy + 17 * s, 14 * s, 22 * s);
-    mapCtx.fillStyle = "rgba(255,77,109,0.18)";
-    mapCtx.fillRect(ox + 73 * s, oy + 17 * s, 14 * s, 22 * s);
-    state.city.solids.forEach(function (b) {
-      mapCtx.fillStyle = b.kind === "crate" ? "#6a5a40" : "#2a3548";
-      mapCtx.fillRect(ox + b.x * s, oy + b.y * s, Math.max(2, b.w * s), Math.max(2, b.h * s));
+    radarCtx.fillStyle = "rgba(21, 32, 51, 0.9)";
+    radarCtx.fillRect(ox, oy, WORLD.w * s, WORLD.h * s);
+    radarCtx.fillStyle = "rgba(92,225,255,0.16)";
+    radarCtx.fillRect(ox + 3 * s, oy + 17 * s, 14 * s, 22 * s);
+    radarCtx.fillStyle = "rgba(255,77,109,0.16)";
+    radarCtx.fillRect(ox + 73 * s, oy + 17 * s, 14 * s, 22 * s);
+    (state.city.pads || []).forEach(function (p) {
+      radarCtx.fillStyle = "#f4d27a";
+      radarCtx.beginPath();
+      radarCtx.arc(ox + p.x * s, oy + p.y * s, 2.4, 0, Math.PI * 2);
+      radarCtx.fill();
     });
-    state.city.platforms.forEach(function (p) {
-      mapCtx.strokeStyle = "#f4d27a";
-      mapCtx.strokeRect(ox + p.x * s, oy + p.y * s, p.w * s, p.h * s);
-    });
-    state.pickups.forEach(function (p) {
-      if (!p.ready) return;
-      mapCtx.fillStyle = p.kind === "medkit" ? "#7dffb3" : p.kind === "power" ? "#f4d27a" : "#5ce1ff";
-      mapCtx.beginPath();
-      mapCtx.arc(ox + p.x * s, oy + p.y * s, 4, 0, Math.PI * 2);
-      mapCtx.fill();
+    (state.city.portals || []).forEach(function (p) {
+      radarCtx.strokeStyle = "#c084fc";
+      radarCtx.lineWidth = 1.4;
+      radarCtx.beginPath();
+      radarCtx.arc(ox + p.x * s, oy + p.y * s, 3.2, 0, Math.PI * 2);
+      radarCtx.stroke();
     });
     if (state.mode === "ctf") {
       ["dobro", "zlo"].forEach(function (team) {
         const f = state.flags[team];
-        mapCtx.fillStyle = team === "dobro" ? "#5ce1ff" : "#ff4d6d";
-        mapCtx.fillRect(ox + f.x * s - 4, oy + f.y * s - 8, 8, 12);
+        radarCtx.fillStyle = team === "dobro" ? "#5ce1ff" : "#ff4d6d";
+        radarCtx.fillRect(ox + f.x * s - 2.5, oy + f.y * s - 4, 5, 7);
       });
     }
+    const player = DVZ.Sim.getPlayer(state);
     state.actors.forEach(function (a) {
       if (a.dead) return;
-      mapCtx.fillStyle = DVZ.TEAMS[a.team].color;
-      mapCtx.beginPath();
-      mapCtx.arc(ox + a.x * s, oy + a.y * s, a.isPlayer ? 6 : 4, 0, Math.PI * 2);
-      mapCtx.fill();
+      radarCtx.fillStyle = a.isPlayer ? "#ffffff" : DVZ.TEAMS[a.team].color;
+      radarCtx.beginPath();
+      radarCtx.arc(ox + a.x * s, oy + a.y * s, a.isPlayer ? 3.4 : 2.3, 0, Math.PI * 2);
+      radarCtx.fill();
     });
+    radarCtx.strokeStyle = "#ffffff";
+    radarCtx.beginPath();
+    radarCtx.moveTo(ox + player.x * s, oy + player.y * s);
+    radarCtx.lineTo(
+      ox + player.x * s + Math.cos(player.angle) * 7,
+      oy + player.y * s + Math.sin(player.angle) * 7
+    );
+    radarCtx.stroke();
   }
 
   function project(x, y, z) {
@@ -653,7 +766,7 @@
     if (!global.THREE) return;
     ensure(canvas);
     resize(canvas);
-    if (state.city && builtSeed !== state.city.seed) buildArena(state.city);
+    if (state.city && (builtSeed !== state.city.seed || builtLayout !== state.city.layout)) buildArena(state.city);
     updateLampLights(state);
     const hero = scene.getObjectByName("heroLight");
     if (hero) {
@@ -673,6 +786,11 @@
       syncBolts(state);
       syncFx(state);
       syncLockMark(state);
+      portalMeshes.forEach(function (g, i) {
+        if (g.userData.swirl) g.userData.swirl.rotation.z = state.time * (2.4 + i);
+        if (g.userData.core) g.userData.core.material.opacity = 0.28 + Math.sin(state.time * 5 + i) * 0.1;
+        g.rotation.y = Math.sin(state.time * 0.7 + i) * 0.15;
+      });
       actorRoot.visible = true;
       lockRoot.visible = true;
     } else {
@@ -685,7 +803,7 @@
     }
     placeCamera(state);
     renderer.render(scene, camera);
-    drawTactical(state);
+    drawRadar(state);
   }
 
   function worldToScreen(x, y, z) {
@@ -706,10 +824,27 @@
     return DVZ.Characters.soleY(mesh);
   }
 
+  function cameraState(state) {
+    if (!camera) return null;
+    const city = state.city;
+    const x = camera.position.x;
+    const y = camera.position.z;
+    const z = camera.position.y;
+    return {
+      x: x,
+      y: y,
+      z: z,
+      arm: state.camera.arm,
+      occluded: city && DVZ.cameraOccluded ? DVZ.cameraOccluded(city, x, y, z, 0.38) : false,
+      inside: x > 1.9 && y > 1.9 && x < WORLD.w - 1.9 && y < WORLD.h - 1.9,
+    };
+  }
+
   DVZ.Render = {
     draw: draw,
     worldToScreen: worldToScreen,
     playerScreen: playerScreen,
     playerSoleY: playerSoleY,
+    cameraState: cameraState,
   };
 })(window);

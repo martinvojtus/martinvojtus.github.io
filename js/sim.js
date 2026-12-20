@@ -1,23 +1,54 @@
-/* Arena simulation: movement, plasma combat, CTF, TDM, pickups, and bot AI. */
+/* Arena simulation: movement, plasma combat, CTF, TDM, pickups, portals, and bot AI. */
 (function (global) {
   "use strict";
 
   const DVZ = global.DVZ;
   const MOVE = DVZ.MOVE;
-  const FIRE_CD = 0.15;
+  const FIRE_CD = 0.14;
   const MELEE_CD = 0.42;
   const MELEE_RANGE = 2.35;
-  const BOLT_SPEED = 52;
-  const BOLT_DAMAGE = 17;
-  const MELEE_DAMAGE = 34;
-  const RESPAWN = 2.5;
-  const LOCK_RANGE = 38;
-  const SNAP_RANGE = 26;
-  const PLAYER_HIT_R = 0.95;
-  const LOCK_STICKY = 0.28;
+  const BOLT_SPEED = 60;
+  const BOLT_DAMAGE = 18;
+  const MELEE_DAMAGE = 32;
+  const RESPAWN = 2.4;
+  const HIT_R = 0.95;
+  const PLAYER_HP = 125;
+  const PLAYER_SHIELD = 50;
+  const BOT_HP = 85;
+  const SHIELD_REGEN = 16;
+  const COMBAT_REGEN_DELAY = 3.5;
+  const SPAWN_PROT = 1.5;
+  const SPEED_BOOST = 2.5;
+  const PORTAL_CD = 1.5;
+  const MAX_FOCUS = 2;
 
   function t(key, vars) {
     return DVZ.I18n ? DVZ.I18n.t(key, vars) : key;
+  }
+
+  function wrapAngle(a) {
+    while (a > Math.PI) a -= Math.PI * 2;
+    while (a < -Math.PI) a += Math.PI * 2;
+    return a;
+  }
+
+  function applyLoadout(a) {
+    if (a.isPlayer) {
+      a.maxHp = PLAYER_HP;
+      a.hp = PLAYER_HP;
+      a.maxShield = PLAYER_SHIELD;
+      a.shield = PLAYER_SHIELD;
+    } else {
+      a.maxHp = BOT_HP;
+      a.hp = BOT_HP;
+      a.maxShield = 20;
+      a.shield = 0;
+    }
+    a.combatT = 0;
+    a.spawnProtT = SPAWN_PROT;
+    a.speedT = 0;
+    a.portalCd = 0;
+    a.seeT = 0;
   }
 
   function startRound(state, team, mode) {
@@ -38,11 +69,11 @@
     state.hitmarker = 0;
     state.shake = 0;
     state.winner = null;
-    state.mapOpen = false;
     state.nextBoltId = 1;
     state.lockId = null;
     state.lockT = 0;
-    state.strongAim = false;
+    state.reticleHot = false;
+    state.warpFlash = 0;
     state.actors = [];
     state.flags = {
       dobro: DVZ.createFlag("dobro", city.flags.dobro.x, city.flags.dobro.y),
@@ -56,7 +87,7 @@
     const namesZ = [t("you"), "Nox", "Kite", "Rook"];
     for (let i = 0; i < 4; i++) {
       const d = city.spawns.dobro[i];
-      state.actors.push(DVZ.createActor({
+      const actor = DVZ.createActor({
         id: i + 1,
         team: "dobro",
         isPlayer: team === "dobro" && i === 0,
@@ -64,11 +95,13 @@
         x: d.x,
         y: d.y,
         angle: d.angle,
-      }));
+      });
+      applyLoadout(actor);
+      state.actors.push(actor);
     }
     for (let i = 0; i < 4; i++) {
       const d = city.spawns.zlo[i];
-      state.actors.push(DVZ.createActor({
+      const actor = DVZ.createActor({
         id: i + 5,
         team: "zlo",
         isPlayer: team === "zlo" && i === 0,
@@ -76,7 +109,9 @@
         x: d.x,
         y: d.y,
         angle: d.angle,
-      }));
+      });
+      applyLoadout(actor);
+      state.actors.push(actor);
     }
     state.playerId = team === "dobro" ? 1 : 5;
     const player = getPlayer(state);
@@ -84,8 +119,9 @@
     state.camera.x = player.x;
     state.camera.y = player.y;
     state.camera.yaw = Math.PI / 2 - (player.angle || 0);
-    state.camera.pitch = 0.32;
+    state.camera.pitch = 0.16;
     state.camera.lookHold = 0;
+    state.camera.arm = 7.6;
     DVZ.pushToast(state, state.mode === "tdm" ? t("feedStartTdm") : t("feedStartCtf"), "info");
     DVZ.AudioFX.start();
   }
@@ -106,14 +142,11 @@
 
   function step(state, input, dt) {
     if (state.phase !== "play") return;
-    if (state.mapOpen) {
-      updateCamera(state, input, dt);
-      return;
-    }
     state.time += dt;
     state.roundLeft = Math.max(0, state.roundLeft - dt);
     state.hitmarker = Math.max(0, state.hitmarker - dt);
     state.shake = Math.max(0, state.shake - dt);
+    state.warpFlash = Math.max(0, (state.warpFlash || 0) - dt);
     if (state.toast) {
       state.toast.t -= dt;
       if (state.toast.t <= 0) state.toast = null;
@@ -123,9 +156,8 @@
       if (state.banner.t <= 0) state.banner = null;
     }
 
-    state.strongAim = !!(input.usingTouch || input.usingGamepad);
     state.autoFire = !!input.autoFire;
-    updateLock(state, input, dt);
+    updateAim(state, input, dt);
     updateActors(state, input, dt);
     updateBolts(state, dt);
     updatePickups(state, dt);
@@ -150,42 +182,21 @@
     else state.winner = "draw";
   }
 
-  function wrapAngle(a) {
-    while (a > Math.PI) a -= Math.PI * 2;
-    while (a < -Math.PI) a += Math.PI * 2;
-    return a;
-  }
-
   function lerpYaw(cur, target, rate, dt) {
     return cur + wrapAngle(target - cur) * Math.min(1, rate * dt);
   }
 
   function updateCamera(state, input, dt) {
     const p = getPlayer(state);
-    state.camera.x += (p.x - state.camera.x) * Math.min(1, 10 * dt);
-    state.camera.y += (p.y - state.camera.y) * Math.min(1, 10 * dt);
+    state.camera.x += (p.x - state.camera.x) * Math.min(1, 12 * dt);
+    state.camera.y += (p.y - state.camera.y) * Math.min(1, 12 * dt);
     if (input.looking) {
       state.camera.yaw += input.lookX * 0.0052;
-      state.camera.pitch = DVZ.clamp(state.camera.pitch + input.lookY * 0.0038, 0.14, 0.72);
-      state.camera.lookHold = 1.6;
-      return;
+      state.camera.pitch = DVZ.clamp(state.camera.pitch + input.lookY * 0.0034, -0.42, 0.52);
+      state.camera.lookHold = 1.4;
+    } else {
+      state.camera.lookHold = Math.max(0, state.camera.lookHold - dt);
     }
-    state.camera.lookHold = Math.max(0, state.camera.lookHold - dt);
-    const assist = !!(input.usingTouch || input.usingGamepad);
-    if (!assist || state.camera.lookHold > 0 || p.dead) return;
-
-    const lock = actorById(state, state.lockId);
-    const firing = !!(p.firing || input.fire);
-    if (firing && lock && !lock.dead) {
-      const aim = Math.atan2(lock.y - p.y, lock.x - p.x);
-      state.camera.yaw = lerpYaw(state.camera.yaw, Math.PI / 2 - aim, 6.4, dt);
-      return;
-    }
-
-    const moving = Math.hypot(input.moveX, input.moveY) > 0.12 || Math.hypot(p.vx, p.vy) > 1.15;
-    if (!moving) return;
-    const face = Math.hypot(p.vx, p.vy) > 0.85 ? Math.atan2(p.vy, p.vx) : p.angle;
-    state.camera.yaw = lerpYaw(state.camera.yaw, Math.PI / 2 - face, 2.35, dt);
   }
 
   function approach(cur, target, rate, dt) {
@@ -195,7 +206,84 @@
     return cur + Math.sign(d) * stepN;
   }
 
+  function facingFromCamera(state) {
+    return Math.PI / 2 - state.camera.yaw;
+  }
+
+  function aimBasis(yaw, pitch) {
+    const cp = Math.cos(pitch);
+    return {
+      x: Math.cos(yaw) * cp,
+      y: Math.sin(yaw) * cp,
+      z: -Math.sin(pitch),
+    };
+  }
+
+  function pitchTo(from, to) {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = ((to.z || 0) + 1.18) - ((from.z || 0) + 1.22);
+    return -Math.atan2(dz, Math.hypot(dx, dy) || 0.001);
+  }
+
+  function findReticleTarget(state, player) {
+    const yaw = facingFromCamera(state);
+    const pitch = state.camera.pitch || 0;
+    const basis = aimBasis(yaw, pitch);
+    let best = null;
+    let bestScore = 0.34;
+    for (let i = 0; i < state.actors.length; i++) {
+      const o = state.actors[i];
+      if (o.team === player.team || o.dead) continue;
+      const dx = o.x - player.x;
+      const dy = o.y - player.y;
+      const dz = ((o.z || 0) + 1.18) - ((player.z || 0) + 1.22);
+      const dist = Math.hypot(dx, dy, dz);
+      if (dist < 0.4 || dist > 34) continue;
+      if (!DVZ.hasLos(state.city, player, o)) continue;
+      const dot = (dx / dist) * basis.x + (dy / dist) * basis.y + (dz / dist) * basis.z;
+      if (dot < 0.78) continue;
+      const score = (1 - dot) + dist * 0.003;
+      if (score < bestScore) {
+        bestScore = score;
+        best = o;
+      }
+    }
+    return best;
+  }
+
+  function magnetAim3(state, a, yaw, pitch) {
+    const target = findReticleTarget(state, a);
+    if (!target) return { yaw: yaw, pitch: pitch, target: null };
+    const wantYaw = Math.atan2(target.y - a.y, target.x - a.x);
+    const wantPitch = pitchTo(a, target);
+    return {
+      yaw: yaw + wrapAngle(wantYaw - yaw) * 0.72,
+      pitch: pitch + (wantPitch - pitch) * 0.72,
+      target: target,
+    };
+  }
+
+  function updateAim(state, input, dt) {
+    const player = getPlayer(state);
+    if (player.dead) {
+      state.lockId = null;
+      state.reticleHot = false;
+      return;
+    }
+    const target = findReticleTarget(state, player);
+    state.reticleHot = !!target;
+    state.lockId = target ? target.id : null;
+    if (target && (input.autoFire || input.usingTouch || input.usingGamepad) && state.camera.lookHold <= 0.05) {
+      const wantYaw = Math.PI / 2 - Math.atan2(target.y - player.y, target.x - player.x);
+      const wantPitch = pitchTo(player, target);
+      state.camera.yaw = lerpYaw(state.camera.yaw, wantYaw, input.autoFire ? 3.4 : 2.2, dt);
+      state.camera.pitch += (wantPitch - state.camera.pitch) * Math.min(1, 2.4 * dt);
+    }
+  }
+
   function updateActors(state, input, dt) {
+    const focus = { n: 0 };
     for (let i = 0; i < state.actors.length; i++) {
       const a = state.actors[i];
       a.dashCd = Math.max(0, a.dashCd - dt);
@@ -203,11 +291,19 @@
       a.meleeCd = Math.max(0, a.meleeCd - dt);
       a.dashT = Math.max(0, a.dashT - dt);
       a.jumpPadCd = Math.max(0, a.jumpPadCd - dt);
+      a.portalCd = Math.max(0, (a.portalCd || 0) - dt);
       a.hurtT = Math.max(0, a.hurtT - dt);
       a.boostT = Math.max(0, a.boostT - dt);
+      a.speedT = Math.max(0, (a.speedT || 0) - dt);
+      a.combatT = Math.max(0, (a.combatT || 0) - dt);
+      a.spawnProtT = Math.max(0, (a.spawnProtT || 0) - dt);
       a.streakT = Math.max(0, a.streakT - dt);
       if (a.streakT <= 0) a.streak = 0;
       a.scoreFlash = Math.max(0, a.scoreFlash - dt);
+
+      if (!a.dead && a.combatT <= 0 && a.shield < a.maxShield) {
+        a.shield = Math.min(a.maxShield, a.shield + SHIELD_REGEN * dt);
+      }
 
       if (a.dead) {
         a.respawnT -= dt;
@@ -228,25 +324,26 @@
       let wantDash = false;
       let wantFire = false;
       let aimYaw = a.angle;
+      let aimPitch = 0;
 
       if (a.isPlayer) {
         const basis = DVZ.cameraBasis(state.camera.yaw);
         mx = input.moveX * basis.rx + (-input.moveY) * basis.fx;
         my = input.moveX * basis.ry + (-input.moveY) * basis.fy;
         wantDash = input.dashPressed;
-        wantFire = input.fire;
-        aimYaw = Math.PI / 2 - state.camera.yaw;
-        if (state.strongAim && state.lockId) {
-          const locked = actorById(state, state.lockId);
-          if (locked && !locked.dead) aimYaw = predictAim(a, locked);
-        }
+        aimYaw = facingFromCamera(state);
+        aimPitch = state.camera.pitch || 0;
+        wantFire = !!input.fire;
+        if (input.autoFire && state.reticleHot) wantFire = true;
+        a.angle = aimYaw;
       } else {
-        const ai = think(state, a, dt);
+        const ai = think(state, a, dt, focus);
         mx = ai.mx;
         my = ai.my;
         wantDash = ai.dash;
         wantFire = ai.fire;
         aimYaw = ai.aim;
+        aimPitch = ai.pitch || 0;
       }
 
       if (wantDash && a.dashCd <= 0) {
@@ -257,18 +354,18 @@
       }
 
       const moving = Math.hypot(mx, my) > 0.08;
-      if (wantFire) {
-        a.angle = aimYaw;
-      } else if (moving) {
-        const targetAng = Math.atan2(my, mx);
-        let diff = targetAng - a.angle;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        a.angle += diff * Math.min(1, MOVE.turn * dt);
+      if (!a.isPlayer) {
+        if (wantFire) {
+          a.angle = aimYaw;
+        } else if (moving) {
+          const targetAng = Math.atan2(my, mx);
+          a.angle += wrapAngle(targetAng - a.angle) * Math.min(1, MOVE.turn * dt);
+        }
       }
 
       let speed = MOVE.run;
       if (a.dashT > 0) speed = MOVE.dash;
+      if (a.speedT > 0) speed *= 1.48;
       if (a.carrying) speed *= 0.92;
 
       let tx = 0;
@@ -311,14 +408,53 @@
         }
       }
 
+      if (a.grounded) {
+        const strip = DVZ.boostAt(state.city, a.x, a.y);
+        if (strip) {
+          const fresh = a.speedT <= 0.05;
+          a.speedT = SPEED_BOOST;
+          a.vx += (strip.dx || 0) * 3.4;
+          a.vy += (strip.dy || 0) * 3.4;
+          if (fresh && a.isPlayer) {
+            if (!state.muted) DVZ.AudioFX.boost();
+            DVZ.pushToast(state, t("pickupSpeed"), "info");
+          }
+        }
+      }
+
+      tryPortal(state, a);
+
       if (a.isPlayer && a.grounded && Math.hypot(a.vx, a.vy) > 1.1 && !state.muted) {
-        DVZ.AudioFX.footstep(a.dashT > 0);
+        DVZ.AudioFX.footstep(a.dashT > 0 || a.speedT > 0);
       }
 
       a.acting = !!wantFire;
       a.firing = !!wantFire;
-      if (wantFire) tryFire(state, a, aimYaw);
+      if (wantFire) tryFire(state, a, aimYaw, aimPitch);
       tryPickup(state, a);
+    }
+  }
+
+  function tryPortal(state, a) {
+    if (a.portalCd > 0 || a.dead) return;
+    const portal = DVZ.portalAt(state.city, a.x, a.y, a.z || 0);
+    if (!portal) return;
+    const dest = DVZ.portalById(state.city, portal.pair);
+    if (!dest) return;
+    a.x = dest.exitX;
+    a.y = dest.exitY;
+    a.z = dest.z || DVZ.supportHeight(state.city, dest.exitX, dest.exitY, dest.z || 0);
+    a.vx *= 0.35;
+    a.vy *= 0.35;
+    a.portalCd = PORTAL_CD;
+    burst(state, portal.x, portal.y, (portal.z || 0) + 1.1, "#c084fc", 16);
+    burst(state, dest.x, dest.y, (dest.z || 0) + 1.1, "#7af0ff", 16);
+    if (a.isPlayer) {
+      state.warpFlash = 0.28;
+      state.camera.x = a.x;
+      state.camera.y = a.y;
+      DVZ.pushToast(state, t("wormhole"), "info");
+      if (!state.muted) DVZ.AudioFX.warp();
     }
   }
 
@@ -334,9 +470,7 @@
     a.vy = 0;
     a.grounded = true;
     a.dead = false;
-    a.hp = 100;
-    a.shield = 0;
-    a.boostT = 0;
+    applyLoadout(a);
     a.carrying = null;
     a.angle = p.angle;
     DVZ.pushToast(state, t("feedRespawn", { name: a.name }), a.team);
@@ -357,143 +491,7 @@
     return best;
   }
 
-  function facingFromCamera(state) {
-    return Math.PI / 2 - state.camera.yaw;
-  }
-
-  function angleTo(from, to) {
-    return Math.atan2(to.y - from.y, to.x - from.x);
-  }
-
-  function predictAim(a, target) {
-    const dx = target.x - a.x;
-    const dy = target.y - a.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const tLead = dist / BOLT_SPEED;
-    const lead = 0.62;
-    const px = target.x + (target.vx || 0) * tLead * lead;
-    const py = target.y + (target.vy || 0) * tLead * lead;
-    return Math.atan2(py - a.y, px - a.x);
-  }
-
-  function lockStillValid(state, player, target) {
-    if (!target || target.dead || target.team === player.team) return false;
-    const d = DVZ.dist(player, target);
-    if (d > LOCK_RANGE + 2) return false;
-    return DVZ.hasLos(state.city, player, target);
-  }
-
-  function acquireLockTarget(state, player) {
-    const face = facingFromCamera(state);
-    const fx = Math.cos(face);
-    const fy = Math.sin(face);
-    let bestCenter = null;
-    let bestCenterScore = 1e9;
-    let nearest = null;
-    let nearestD = SNAP_RANGE + 0.01;
-    let farCenter = null;
-    let farScore = 1e9;
-
-    for (let i = 0; i < state.actors.length; i++) {
-      const o = state.actors[i];
-      if (o.team === player.team || o.dead) continue;
-      const d = DVZ.dist(player, o);
-      if (d < 0.35 || d > LOCK_RANGE) continue;
-      if (!DVZ.hasLos(state.city, player, o)) continue;
-      const dx = (o.x - player.x) / d;
-      const dy = (o.y - player.y) / d;
-      const dot = dx * fx + dy * fy;
-      const ang = Math.acos(DVZ.clamp(dot, -1, 1));
-      const score = ang * 18 + d * 0.1;
-      if (d <= SNAP_RANGE) {
-        if (score < bestCenterScore) {
-          bestCenterScore = score;
-          bestCenter = o;
-        }
-        if (d < nearestD) {
-          nearestD = d;
-          nearest = o;
-        }
-      } else if (dot > -0.12 && score < farScore) {
-        farScore = score;
-        farCenter = o;
-      }
-    }
-
-    if (bestCenter) {
-      const d = DVZ.dist(player, bestCenter);
-      const dx = (bestCenter.x - player.x) / d;
-      const dy = (bestCenter.y - player.y) / d;
-      const dot = dx * fx + dy * fy;
-      if (dot > -0.2) return bestCenter;
-      return nearest;
-    }
-    return nearest || farCenter;
-  }
-
-  function updateLock(state, input, dt) {
-    const player = getPlayer(state);
-    if (player.dead) {
-      state.lockId = null;
-      state.lockT = 0;
-      return;
-    }
-    const current = actorById(state, state.lockId);
-    const next = acquireLockTarget(state, player);
-    if (next) {
-      if (!current || current.id !== next.id) {
-        if (current && lockStillValid(state, player, current) && state.lockT > 0) {
-          const keepD = DVZ.dist(player, current);
-          const nextD = DVZ.dist(player, next);
-          const face = facingFromCamera(state);
-          const keepAng = Math.abs(wrapAngle(angleTo(player, current) - face));
-          const nextAng = Math.abs(wrapAngle(angleTo(player, next) - face));
-          if (keepD <= SNAP_RANGE && nextAng > keepAng + 0.18 && nextD > keepD - 1.2) {
-            state.lockT = Math.max(0, state.lockT - dt);
-            return;
-          }
-        }
-        state.lockId = next.id;
-      }
-      state.lockT = LOCK_STICKY;
-      return;
-    }
-    if (current && lockStillValid(state, player, current) && state.lockT > 0) {
-      state.lockT -= dt;
-      return;
-    }
-    state.lockId = null;
-    state.lockT = 0;
-    void input;
-  }
-
-  function magnetAim(state, a, yaw) {
-    let best = null;
-    let bestScore = 0.28;
-    const fx = Math.cos(yaw);
-    const fy = Math.sin(yaw);
-    for (let i = 0; i < state.actors.length; i++) {
-      const o = state.actors[i];
-      if (o.team === a.team || o.dead) continue;
-      const dx = o.x - a.x;
-      const dy = o.y - a.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 0.4 || d > 32) continue;
-      if (!DVZ.hasLos(state.city, a, o)) continue;
-      const dot = (dx / d) * fx + (dy / d) * fy;
-      if (dot < 0.62) continue;
-      const score = (1 - dot) + d * 0.0035;
-      if (score < bestScore) {
-        bestScore = score;
-        best = o;
-      }
-    }
-    if (!best) return yaw;
-    const target = predictAim(a, best);
-    return yaw + wrapAngle(target - yaw) * 0.42;
-  }
-
-  function tryFire(state, a, yaw) {
+  function tryFire(state, a, yaw, pitch) {
     const meleeTarget = nearestEnemy(state, a, MELEE_RANGE);
     if (meleeTarget && Math.abs((meleeTarget.z || 0) - (a.z || 0)) < 1.6) {
       if (a.meleeCd <= 0) doMelee(state, a, meleeTarget);
@@ -501,35 +499,28 @@
     }
     if (a.fireCd > 0) return;
     a.fireCd = FIRE_CD;
-    let dir = yaw;
+    let dirYaw = yaw;
+    let dirPitch = pitch || 0;
     if (a.isPlayer) {
-      const lock = actorById(state, state.lockId);
-      if (state.strongAim && lock && !lock.dead) dir = predictAim(a, lock);
-      else dir = magnetAim(state, a, yaw);
+      const mag = magnetAim3(state, a, yaw, dirPitch);
+      dirYaw = mag.yaw;
+      dirPitch = mag.pitch;
     }
     const dmgMul = a.boostT > 0 ? 1.45 : 1;
-    const speed = a.isPlayer ? BOLT_SPEED : 44;
+    const speed = BOLT_SPEED;
+    const basis = aimBasis(dirYaw, dirPitch);
     const spawnZ = (a.z || 0) + 1.22;
-    let vz = 0;
-    if (a.isPlayer) {
-      const lock = actorById(state, state.lockId);
-      if (lock && !lock.dead) {
-        const dist = Math.hypot(lock.x - a.x, lock.y - a.y);
-        const flight = Math.max(0.08, dist / speed);
-        vz = (((lock.z || 0) + 1.08) - spawnZ) / flight;
-      }
-    }
     state.bolts.push({
       id: state.nextBoltId++,
       team: a.team,
       ownerId: a.id,
-      x: a.x + Math.cos(dir) * 0.7,
-      y: a.y + Math.sin(dir) * 0.7,
-      z: spawnZ,
-      vx: Math.cos(dir) * speed,
-      vy: Math.sin(dir) * speed,
-      vz: vz,
-      life: 1.28,
+      x: a.x + basis.x * 0.7,
+      y: a.y + basis.y * 0.7,
+      z: spawnZ + basis.z * 0.35,
+      vx: basis.x * speed,
+      vy: basis.y * speed,
+      vz: basis.z * speed,
+      life: 1.2,
       damage: BOLT_DAMAGE * dmgMul,
       fromPlayer: !!a.isPlayer,
     });
@@ -550,6 +541,7 @@
 
   function hurt(state, target, amount, attacker) {
     if (target.dead) return;
+    if ((target.spawnProtT || 0) > 0) return;
     let left = amount;
     if (target.shield > 0) {
       const absorb = Math.min(target.shield, left);
@@ -558,6 +550,7 @@
     }
     target.hp -= left;
     target.hurtT = 0.18;
+    target.combatT = COMBAT_REGEN_DELAY;
     state.pops.push({
       x: target.x,
       y: target.y,
@@ -567,9 +560,12 @@
       life: 0.7,
     });
     if (attacker && attacker.isPlayer) {
-      state.hitmarker = 0.2;
+      state.hitmarker = 0.18;
       state.shake = Math.max(state.shake, 0.1);
-      if (!state.muted) DVZ.AudioFX.hit();
+      if (!state.muted) {
+        DVZ.AudioFX.hit();
+        if (DVZ.AudioFX.hitTick) DVZ.AudioFX.hitTick();
+      }
     }
     if (target.isPlayer) state.shake = Math.max(state.shake, 0.12);
     if (target.hp <= 0) eliminate(state, target, attacker);
@@ -598,6 +594,7 @@
       if (state.mode === "tdm") DVZ.addScore(state, attacker.team, 1, "ko");
       if (attacker.isPlayer) {
         state.shake = 0.22;
+        DVZ.pushBanner(state, t("ko"), "ko");
         if (!state.muted) DVZ.AudioFX.ko();
         if (attacker.streak === 2) DVZ.pushBanner(state, t("doubleKill"), "ko");
         else if (attacker.streak === 3) DVZ.pushBanner(state, t("tripleKill"), "ko");
@@ -615,7 +612,7 @@
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       b.z += b.vz * dt;
-      let hit = b.life <= 0;
+      let hit = b.life <= 0 || b.z < -0.4;
       if (!hit && DVZ.blocked3(state.city, b.x, b.y, 0.12, b.z - 0.4)) {
         hit = true;
         burst(state, b.x, b.y, b.z, "#d7e7ff", 5);
@@ -624,10 +621,10 @@
         for (let k = 0; k < state.actors.length; k++) {
           const o = state.actors[k];
           if (o.dead || o.team === b.team) continue;
-          const dz = Math.abs((o.z || 0) + 1.05 - b.z);
-          const hitR = b.fromPlayer ? PLAYER_HIT_R : o.radius + 0.38;
-          const zTol = b.fromPlayer ? 1.45 : 1.15;
-          if (dz < zTol && Math.hypot(o.x - b.x, o.y - b.y) < hitR) {
+          const dx = o.x - b.x;
+          const dy = o.y - b.y;
+          const dz = ((o.z || 0) + 1.05) - b.z;
+          if (Math.hypot(dx, dy, dz) < HIT_R) {
             hurt(state, o, b.damage, actorById(state, b.ownerId));
             burst(state, b.x, b.y, b.z, o.team === "dobro" ? "#5ce1ff" : "#ff4d6d", 8);
             hit = true;
@@ -667,10 +664,14 @@
         a.shield = Math.min(a.maxShield, a.shield + 35);
         a.boostT = 8;
         if (a.isPlayer) DVZ.pushToast(state, t("pickupPower"), "ko");
+      } else if (p.kind === "overcharge") {
+        a.shield = Math.min(a.maxShield, a.shield + 40);
+        a.boostT = 9;
+        if (a.isPlayer) DVZ.pushToast(state, t("pickupOvercharge"), "ko");
       }
       p.ready = false;
-      p.respawn = p.kind === "power" ? 16 : 12;
-      burst(state, p.x, p.y, (a.z || 0) + 0.8, p.kind === "medkit" ? "#7dffb3" : "#5ce1ff", 10);
+      p.respawn = p.kind === "power" || p.kind === "overcharge" ? 16 : 12;
+      burst(state, p.x, p.y, (a.z || 0) + 0.8, p.kind === "medkit" ? "#7dffb3" : p.kind === "overcharge" ? "#f4d27a" : "#5ce1ff", 10);
       if (a.isPlayer && !state.muted) DVZ.AudioFX.pickup();
     }
   }
@@ -762,12 +763,33 @@
     if (!state.muted) DVZ.AudioFX.flagCapture();
   }
 
-  function think(state, a, dt) {
+  function portalToward(state, a, tx, ty) {
+    if (!state.city.portals || a.portalCd > 0) return null;
+    const direct = Math.hypot(tx - a.x, ty - a.y);
+    if (direct < 16) return null;
+    let best = null;
+    let bestScore = direct - 6;
+    state.city.portals.forEach(function (p) {
+      const dest = DVZ.portalById(state.city, p.pair);
+      if (!dest) return;
+      const toPortal = Math.hypot(p.x - a.x, p.y - a.y);
+      const fromExit = Math.hypot(tx - dest.exitX, ty - dest.exitY);
+      const score = toPortal + fromExit;
+      if (score < bestScore) {
+        bestScore = score;
+        best = p;
+      }
+    });
+    return best;
+  }
+
+  function think(state, a, dt, focus) {
     a.aiTimer -= dt;
-    const out = { mx: 0, my: 0, dash: false, fire: false, aim: a.angle };
+    const out = { mx: 0, my: 0, dash: false, fire: false, aim: a.angle, pitch: 0 };
     const enemy = nearestEnemy(state, a, 40);
-    const low = a.hp < 42 || (a.hp < 70 && a.shield < 10);
+    const low = a.hp < 36 || (a.hp < 58 && a.shield < 8);
     const pickup = nearestPickup(state, a, low ? 22 : 10);
+    const player = getPlayer(state);
 
     let tx = a.x;
     let ty = a.y;
@@ -823,6 +845,12 @@
       }
     }
 
+    const hop = portalToward(state, a, tx, ty);
+    if (hop) {
+      tx = hop.x;
+      ty = hop.y;
+    }
+
     const d = Math.hypot(tx - a.x, ty - a.y);
     if (d > 0.55) {
       out.mx = (tx - a.x) / d;
@@ -832,20 +860,30 @@
     if (enemy) {
       const ed = DVZ.dist(a, enemy);
       out.aim = Math.atan2(enemy.y - a.y, enemy.x - a.x);
-      if (ed < 22 && DVZ.hasLos(state.city, a, enemy)) {
+      out.pitch = pitchTo(a, enemy);
+      const sees = ed < 22 && DVZ.hasLos(state.city, a, enemy);
+      if (sees) a.seeT = (a.seeT || 0) + dt;
+      else a.seeT = 0;
+      const targetingPlayer = enemy.isPlayer;
+      const canFocus = !targetingPlayer || focus.n < MAX_FOCUS;
+      if (sees && a.seeT > 0.42 && canFocus) {
         out.fire = true;
+        out.aim += (Math.random() - 0.5) * 0.11;
+        out.pitch += (Math.random() - 0.5) * 0.06;
+        if (targetingPlayer) focus.n += 1;
         if (role !== "return" && ed > 7 && ed < 16) {
           out.mx = out.mx * 0.35 + Math.cos(out.aim + Math.PI / 2) * ((a.id % 2) ? 0.7 : -0.7);
           out.my = out.my * 0.35 + Math.sin(out.aim + Math.PI / 2) * ((a.id % 2) ? 0.7 : -0.7);
         }
       }
-      if (ed < 9 && a.dashCd <= 0 && Math.random() < 0.03) out.dash = true;
+      if (ed < 9 && a.dashCd <= 0 && Math.random() < 0.025) out.dash = true;
     } else if (d > 0.4) {
       out.aim = Math.atan2(out.my, out.mx);
     }
 
     a.aiState = role;
     steer(state, a, out);
+    void player;
     return out;
   }
 
@@ -914,7 +952,7 @@
         color: color,
       });
     }
-    if (state.particles.length > 120) state.particles.splice(0, state.particles.length - 120);
+    if (state.particles.length > 140) state.particles.splice(0, state.particles.length - 140);
   }
 
   function updateFx(state, dt) {
@@ -954,7 +992,8 @@
     tryFire: tryFire,
     hurt: hurt,
     grabFlag: grabFlag,
-    acquireLockTarget: acquireLockTarget,
-    predictAim: predictAim,
+    findReticleTarget: findReticleTarget,
+    magnetAim3: magnetAim3,
+    facingFromCamera: facingFromCamera,
   };
 })(window);

@@ -11,8 +11,8 @@
   --safe-t: env(safe-area-inset-top, 0px);
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
-  --display: "Chakra Petch", "Space Grotesk", "Segoe UI", sans-serif;
-  --sans: "Space Grotesk", "Segoe UI", sans-serif;
+  --display: "Arial Narrow", "Segoe UI", sans-serif;
+  --sans: "Segoe UI", sans-serif;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -53,7 +53,7 @@ html, body {
   z-index: 5;
 }
 
-.overlay.is-hidden, .hud.is-hidden, .map-overlay.is-hidden { display: none; }
+.overlay.is-hidden, .hud.is-hidden { display: none; }
 
 .panel {
   width: min(560px, 100%);
@@ -289,6 +289,11 @@ h1 .vs { color: var(--crimson); }
 }
 .crosshair:before { left: 6px; top: -5px; width: 1.5px; height: 24px; }
 .crosshair:after { top: 6px; left: -5px; height: 1.5px; width: 24px; }
+.crosshair.is-hot {
+  border-color: #ffe08a;
+  box-shadow: 0 0 10px rgba(255, 224, 138, 0.85);
+}
+.crosshair.is-hot:before, .crosshair.is-hot:after { background: #ffe08a; }
 
 .hitmarker {
   position: absolute;
@@ -298,67 +303,45 @@ h1 .vs { color: var(--crimson); }
   height: 22px;
   margin: -11px 0 0 -11px;
   opacity: 0;
-  border: 2.5px solid #ffe08a;
-  transform: rotate(45deg) scale(0.7);
-  box-shadow: 0 0 12px rgba(255, 224, 138, 0.85);
+  pointer-events: none;
 }
+.hitmarker:before, .hitmarker:after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 1px;
+  width: 2.5px;
+  height: 20px;
+  background: #ffe08a;
+  box-shadow: 0 0 10px rgba(255, 224, 138, 0.9);
+}
+.hitmarker:before { transform: rotate(45deg); }
+.hitmarker:after { transform: rotate(-45deg); }
 .hitmarker.is-on {
   opacity: 1;
-  transform: rotate(45deg) scale(1.18);
+  transform: scale(1.12);
 }
 
-.lock-reticle {
+.radar {
+  pointer-events: none;
   position: absolute;
-  width: 54px;
-  height: 54px;
-  margin: -27px 0 0 -27px;
+  left: calc(10px + var(--safe-l));
+  top: calc(48px + var(--safe-t));
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+}
+
+.warp-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(192, 132, 252, 0.0), rgba(122, 240, 255, 0.0));
   opacity: 0;
   pointer-events: none;
-  transform: scale(0.86);
-  transition: opacity 0.08s linear;
 }
-.lock-reticle.is-on {
+.warp-flash.is-on {
   opacity: 1;
-  animation: lock-pulse 0.72s ease-in-out infinite;
-}
-.lock-diamond {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  margin: -8px 0 0 -8px;
-  border: 2px solid #ffe08a;
-  transform: rotate(45deg);
-  box-shadow: 0 0 14px rgba(255, 224, 138, 0.95), inset 0 0 8px rgba(255, 224, 138, 0.45);
-  background: rgba(255, 224, 138, 0.12);
-}
-.lock-bracket {
-  position: absolute;
-  width: 12px;
-  height: 12px;
-  border: 2px solid #fff4c4;
-  filter: drop-shadow(0 0 6px rgba(255, 224, 138, 0.9));
-}
-.lock-bracket.tl { left: 0; top: 0; border-right: 0; border-bottom: 0; }
-.lock-bracket.tr { right: 0; top: 0; border-left: 0; border-bottom: 0; }
-.lock-bracket.bl { left: 0; bottom: 0; border-right: 0; border-top: 0; }
-.lock-bracket.br { right: 0; bottom: 0; border-left: 0; border-top: 0; }
-
-.lock-line {
-  position: absolute;
-  height: 2px;
-  transform-origin: 0 50%;
-  background: linear-gradient(90deg, rgba(255, 244, 196, 0.05), rgba(255, 224, 138, 0.85));
-  opacity: 0;
-  pointer-events: none;
-  box-shadow: 0 0 8px rgba(255, 224, 138, 0.55);
-}
-.lock-line.is-on { opacity: 0.9; }
-
-@keyframes lock-pulse {
-  0%, 100% { transform: scale(0.92); }
-  50% { transform: scale(1.08); }
+  background: radial-gradient(circle, rgba(255,255,255,0.42), rgba(122, 240, 255, 0.18) 42%, transparent 72%);
 }
 
 .auto-pill {
@@ -566,50 +549,18 @@ h1 .vs { color: var(--crimson); }
   bottom: calc(22px + var(--safe-b));
 }
 
-.map-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: calc(12px + var(--safe-t)) 12px calc(12px + var(--safe-b));
-  background: rgba(3, 6, 12, 0.72);
-}
-
-.map-panel {
-  width: min(960px, 100%);
-  height: min(640px, 100%);
-  display: flex;
-  flex-direction: column;
-  background: rgba(6, 10, 16, 0.94);
-  border: 1px solid var(--line);
-  overflow: hidden;
-}
-
-.map-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-}
-
-.map-head strong {
-  font-family: var(--display);
-  letter-spacing: 0.08em;
-}
-
-#tactical-map {
-  width: 100%;
-  height: 100%;
-  flex: 1;
-  display: block;
-  background: #070b12;
-}
-
 body.touch-ui .hint { display: none !important; }
-body.touch-ui .vitals { bottom: calc(148px + var(--safe-b)); }
+body.touch-ui .vitals {
+  left: calc(148px + var(--safe-l));
+  right: auto;
+  transform: none;
+  bottom: calc(148px + var(--safe-b));
+  width: min(150px, 34vw);
+}
+body.touch-ui .auto-pill {
+  right: calc(22px + var(--safe-r));
+  bottom: calc(128px + var(--safe-b));
+}
 body:not(.touch-ui) .vitals { bottom: calc(46px + var(--safe-b)); }
 body:not(.touch-ui) .auto-pill {
   right: auto;
@@ -630,6 +581,7 @@ body:not(.touch-ui) .auto-pill {
   .lead { font-size: 14px; }
   .meta { flex-direction: column; gap: 4px; }
   .toast { font-size: 14px; top: 18%; }
+  .radar { width: 92px; height: 92px; }
 }
 
 @media (orientation: landscape) and (max-height: 500px) {
@@ -640,8 +592,8 @@ body:not(.touch-ui) .auto-pill {
   .tbtn.fire { width: 74px; height: 74px; bottom: calc(16px + var(--safe-b)); }
   .tbtn.dash { width: 64px; height: 64px; right: calc(100px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); }
   body.touch-ui .auto-pill { bottom: calc(98px + var(--safe-b)); right: calc(18px + var(--safe-r)); }
-  body.touch-ui .vitals { bottom: calc(14px + var(--safe-b)); width: min(140px, 22vw); left: 58%; }
-  .map-panel { height: 100%; }
+  body.touch-ui .vitals { bottom: calc(18px + var(--safe-b)); width: min(140px, 22vw); left: 42%; transform: translateX(-50%); }
+  .radar { width: 84px; height: 84px; top: calc(40px + var(--safe-t)); }
   .banner { font-size: 22px; top: 42%; }
   .panel { padding: 14px 14px 12px; }
   h1 { font-size: 32px; }
