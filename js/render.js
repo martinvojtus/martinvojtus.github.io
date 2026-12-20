@@ -50,6 +50,9 @@
       scene.add(pl);
       lampLights.push(pl);
     }
+    const heroLight = new THREE.PointLight(0xdde8ff, 1.6, 28, 1.4);
+    heroLight.name = "heroLight";
+    scene.add(heroLight);
     cityRoot = new THREE.Group();
     actorRoot = new THREE.Group();
     fxRoot = new THREE.Group();
@@ -605,46 +608,7 @@
   }
 
   function makeActor(a) {
-    const THREE = global.THREE;
-    const team = DVZ.TEAMS[a.team];
-    const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(5.2, 10, 3, 6),
-      new THREE.MeshLambertMaterial({
-        color: new THREE.Color(team.color),
-        emissive: new THREE.Color(team.color),
-        emissiveIntensity: a.isPlayer ? 0.35 : 0.18,
-      })
-    );
-    body.position.y = 11;
-    g.add(body);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(3.4, 8, 8), new THREE.MeshLambertMaterial({ color: 0x1a1410 }));
-    head.position.y = 20;
-    g.add(head);
-    if (a.team === "dobro") {
-      const cape = new THREE.Mesh(
-        new THREE.PlaneGeometry(14, 18),
-        new THREE.MeshLambertMaterial({ color: 0x1d4e6e, side: THREE.DoubleSide, emissive: 0x2a7aa0, emissiveIntensity: 0.45 })
-      );
-      cape.position.set(0, 12, -7);
-      cape.rotation.x = 0.18;
-      g.add(cape);
-      g.userData.cape = cape;
-    } else {
-      const hood = new THREE.Mesh(
-        new THREE.ConeGeometry(4.2, 6, 6),
-        new THREE.MeshLambertMaterial({ color: 0x6b2140, emissive: 0x3a1028, emissiveIntensity: 0.3 })
-      );
-      hood.position.y = 22;
-      g.add(hood);
-    }
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(8, 0.6, 6, 16),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(team.accent) })
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 1.2;
-    g.add(ring);
+    const g = DVZ.Characters.create(a);
     actorRoot.add(g);
     return g;
   }
@@ -657,8 +621,8 @@
       const m = actorMeshes[a.id];
       m.visible = !a.captured;
       m.position.set(a.x, a.z || 0, a.y);
-      m.rotation.y = a.angle;
-      if (m.userData.cape) m.userData.cape.rotation.x = 0.25 + Math.sin(state.time * 6) * 0.08;
+      m.rotation.y = Math.PI / 2 - a.angle;
+      DVZ.Characters.animate(m, a, state.time);
     });
     Object.keys(actorMeshes).forEach(function (id) {
       if (!seen[id]) actorMeshes[id].visible = false;
@@ -748,15 +712,15 @@
 
   function placeCamera(state) {
     const cam = state.camera;
-    let dist = state.phase === "menu" ? (cam.dist || 420) : 156;
-    const pitch = cam.pitch || 0.42;
+    let dist = state.phase === "menu" ? (cam.dist || 420) : 24;
+    const pitch = state.phase === "play" ? Math.min(cam.pitch || 0.32, 0.5) : (cam.pitch || 0.42);
     const yaw = cam.yaw || 0;
-    const targetY = state.phase === "play" ? ((DVZ.Sim.getPlayer(state).z || 0) + 18) : 70;
+    const targetY = state.phase === "play" ? ((DVZ.Sim.getPlayer(state).z || 0) + 5.1) : 70;
     if (state.city && state.phase === "play") {
-      for (let d = dist; d > 48; d -= 12) {
+      for (let d = dist; d > 14; d -= 4) {
         const tx = cam.x - Math.sin(yaw) * Math.cos(pitch) * d;
         const tz = cam.y - Math.cos(yaw) * Math.cos(pitch) * d;
-        if (!DVZ.blocked3(state.city, tx, tz, 8, 10)) {
+        if (!DVZ.blocked3(state.city, tx, tz, 4, 6)) {
           dist = d;
           break;
         }
@@ -824,6 +788,16 @@
     });
     updateCars(dt);
     updateLampLights(state);
+    const hero = scene.getObjectByName("heroLight");
+    if (hero) {
+      if (state.phase === "play") {
+        const p = DVZ.Sim.getPlayer(state);
+        hero.position.set(p.x, (p.z || 0) + 8, p.y);
+        hero.intensity = 1.8;
+      } else {
+        hero.intensity = 0;
+      }
+    }
     if (state.phase === "play") {
       syncActors(state);
       syncBeacons(state);

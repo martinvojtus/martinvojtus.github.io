@@ -547,7 +547,7 @@
       const d = 20 + i * 8;
       const nx = DVZ.clamp(x + Math.cos(a) * d, 40, WORLD.w - 40);
       const ny = DVZ.clamp(y + Math.sin(a) * d, 40, WORLD.h - 40);
-      if (!blocked(city, nx, ny, 16)) return { x: nx, y: ny };
+      if (!blocked(city, nx, ny, 6)) return { x: nx, y: ny };
     }
     return { x: x, y: y };
   }

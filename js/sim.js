@@ -78,8 +78,8 @@
     const player = getPlayer(state);
     state.camera.x = player.x;
     state.camera.y = player.y;
-    state.camera.yaw = player.angle || 0;
-    state.camera.pitch = 0.42;
+    state.camera.yaw = Math.PI / 2 - (player.angle || 0);
+    state.camera.pitch = 0.28;
     state.camera.lookHold = 0;
     spawnObjective(state, "vault");
     spawnObjective(state, "beacon");
@@ -175,7 +175,7 @@
       state.camera.lookHold = Math.max(0, state.camera.lookHold - dt);
       const moving = Math.hypot(input.moveX, input.moveY) > 0.12;
       if (moving && state.camera.lookHold <= 0) {
-        let diff = p.angle - state.camera.yaw;
+        let diff = (Math.PI / 2 - p.angle) - state.camera.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         state.camera.yaw += diff * Math.min(1, 3.2 * dt);
@@ -292,6 +292,7 @@
         a.grounded = false;
       }
 
+      a.acting = !!wantAction;
       handleAction(state, a, wantAction, dt);
       handleCapture(state, a, wantAction, dt);
     }
