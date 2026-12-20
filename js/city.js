@@ -354,16 +354,17 @@
 
   function placeStreetlights(city, vRoads, hRoads, roadW) {
     vRoads.forEach(function (x) {
-      for (let y = 40; y < WORLD.h; y += 150) {
+      for (let y = 36; y < WORLD.h; y += 78) {
         if (y > 1590 && y < 1800) continue;
-        city.lights.push({ x: x + roadW + 10, y: y, warm: true, neon: false });
-        if (y % 300 < 150) city.lights.push({ x: x - 10, y: y + 50, warm: true, neon: y % 450 === 0 });
+        city.lights.push({ x: x + roadW + 12, y: y, warm: true, neon: false });
+        city.lights.push({ x: x - 12, y: y + 36, warm: true, neon: y % 312 < 78 });
       }
     });
     hRoads.forEach(function (y) {
       if (y > 1540 && y < 1840) return;
-      for (let x = 50; x < WORLD.w; x += 170) {
-        city.lights.push({ x: x, y: y - 10, warm: true, neon: false });
+      for (let x = 40; x < WORLD.w; x += 86) {
+        city.lights.push({ x: x, y: y - 12, warm: true, neon: false });
+        city.lights.push({ x: x + 40, y: y + roadW + 12, warm: true, neon: false });
       }
     });
     city.bridges.forEach(function (b) {
