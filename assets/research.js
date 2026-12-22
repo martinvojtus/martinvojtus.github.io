@@ -11,7 +11,6 @@ import {
 } from '/assets/format.js';
 import { applyChange, watchTables } from '/assets/live.js';
 import { syncProjects } from '/assets/projects-ui.js';
-import { bindTimeMachine, closeTimeMachine } from '/assets/time-machine.js';
 
 const appStatus = document.getElementById('app-status');
 const researchList = document.getElementById('research-list');
@@ -108,9 +107,6 @@ function researchCard(item) {
       <div class="actions">
         <button type="button" class="btn btn-primary" data-decision="approved" data-id="${escapeHtml(item.id)}" ${busy || decision === 'approved' ? 'disabled' : ''}>Prijať</button>
         <button type="button" class="btn btn-line" data-decision="rejected" data-id="${escapeHtml(item.id)}" ${busy || decision === 'rejected' ? 'disabled' : ''}>Odmietnuť</button>
-      </div>
-      <div class="card-actions">
-        <button type="button" class="btn btn-line" data-time="research" data-id="${escapeHtml(item.id)}">Stroj času</button>
       </div>
     </article>`;
 }
@@ -256,7 +252,6 @@ function reset() {
   researchItems = [];
   projectItems = [];
   inflight.clear();
-  closeTimeMachine();
   if (researchList) researchList.replaceChildren();
   if (projectList) projectList.replaceChildren();
   if (researchEmpty) researchEmpty.hidden = true;
@@ -311,8 +306,6 @@ document.getElementById('add-form')?.addEventListener('submit', (event) => {
 document.getElementById('idea-potential')?.addEventListener('input', (event) => {
   document.getElementById('idea-potential-out').textContent = `${event.currentTarget.value}/100`;
 });
-
-bindTimeMachine();
 
 startPrivateApp({
   title: 'Výskum',
