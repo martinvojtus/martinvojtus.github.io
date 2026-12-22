@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "scripts": {
+    "styles": "tailwindcss -i assets/tailwind.css -o assets/styles.css --minify"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.18",
+    "tailwindcss": "^4.1.18"
+  }
+}
