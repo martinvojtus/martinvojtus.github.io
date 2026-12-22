@@ -13,7 +13,7 @@ let projects = [];
 let stop = null;
 
 function render() {
-  syncProjects(list, empty, projects.filter((project) => project.is_public === true));
+  syncProjects(list, empty, projects);
 }
 
 async function load() {
@@ -21,7 +21,6 @@ async function load() {
   const { data, error } = await supabase
     .from('projects')
     .select(PROJECT_COLUMNS)
-    .eq('is_public', true)
     .order('updated_at', { ascending: false });
   if (error) {
     projects = [];
