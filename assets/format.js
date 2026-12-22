@@ -57,10 +57,6 @@ export function formatEur(value) {
   }).format(Math.round(Number(value) || 0));
 }
 
-export function formatPercent(fraction) {
-  return `${Math.round(clamp(Number(fraction) || 0, 0, 1) * 100)} %`;
-}
-
 export function formatDate(value) {
   if (!value) return '';
   const date = new Date(value);
@@ -70,21 +66,6 @@ export function formatDate(value) {
     month: 'numeric',
     year: 'numeric',
   }).format(date);
-}
-
-export function compactAxis(value, money) {
-  const n = Number(value) || 0;
-  const abs = Math.abs(n);
-  const sign = n < 0 ? '−' : '';
-  let body;
-  if (abs >= 1_000_000) {
-    body = `${(abs / 1_000_000).toLocaleString('sk-SK', { maximumFractionDigits: 1 })} mil.`;
-  } else if (abs >= 1000) {
-    body = `${(abs / 1000).toLocaleString('sk-SK', { maximumFractionDigits: abs >= 10_000 ? 0 : 1 })} tis.`;
-  } else {
-    body = Math.round(abs).toLocaleString('sk-SK');
-  }
-  return money ? `${sign}${body} €` : `${sign}${body}`;
 }
 
 export const STATUS_LABEL = {
@@ -100,86 +81,6 @@ export const DECISION_LABEL = {
   approved: 'Prijaté',
   rejected: 'Odmietnuté',
 };
-
-const SAMPLE_COUNT = 48;
-
-export function projectScenario(input) {
-  const budget = clamp(input.budgetEur, 0, 50_000);
-  const horizon = clamp(Math.round(input.horizonMonths), 1, 60);
-  const risk = clamp(input.riskLevel, 0, 100);
-  const wind = clamp(input.externalFactor, 0, 100);
-  const riskN = risk / 100;
-  const windN = wind / 100;
-  const budgetLift = Math.sqrt(budget / 50_000);
-  const timeLift = 1 - Math.exp(-horizon / 16);
-  let success = 0.22
-    + 0.26 * budgetLift
-    + 0.20 * timeLift
-    + 0.30 * windN
-    - 0.24 * riskN
-    - 0.10 * riskN * (1 - windN);
-  if (horizon < 4) success -= 0.06 * riskN;
-  success = clamp(success, 0.06, 0.93);
-
-  const drift = 0.008 + 0.028 * windN + 0.012 * budgetLift;
-  const vol = 0.006 + 0.05 * riskN;
-  const rates = {
-    optimistic: drift + vol * 1.35,
-    realistic: drift - vol * 0.05 + 0.004 * windN,
-    conservative: drift - vol * 1.05,
-  };
-  const seed = budget > 0 ? budget : 1000;
-  const samples = {};
-  for (const key of ['optimistic', 'realistic', 'conservative']) {
-    const series = [];
-    for (let i = 0; i < SAMPLE_COUNT; i += 1) {
-      const month = (horizon * i) / (SAMPLE_COUNT - 1);
-      series.push(seed * Math.exp(rates[key] * month));
-    }
-    samples[key] = series;
-  }
-
-  const realisticEnd = samples.realistic[SAMPLE_COUNT - 1];
-  const multiple = realisticEnd / seed;
-  let milestone = 'Škálovanie';
-  if (multiple < 0.85) milestone = 'Útlm a prehodnotenie';
-  else if (multiple < 1.25) milestone = 'Prototyp a prvé overenie';
-  else if (multiple < 2.2) milestone = 'Prvé príjmy';
-  else if (multiple < 5) milestone = 'Stabilný produkt';
-
-  let riskProfile = 'Agresívny';
-  if (riskN < 0.28 && windN >= 0.6) riskProfile = 'Pokojný, s vetrom v chrbte';
-  else if (riskN < 0.35) riskProfile = 'Konzervatívny';
-  else if (riskN < 0.62) riskProfile = 'Vyvážený';
-  else if (riskN < 0.82) riskProfile = 'Ofenzívny';
-
-  return {
-    budget,
-    horizon,
-    risk,
-    wind,
-    successProbability: success,
-    milestone,
-    riskProfile,
-    nominalReturnEur: budget > 0 ? Math.round(realisticEnd - budget) : null,
-    multiple,
-    seedIsBudget: budget > 0,
-    samples,
-  };
-}
-
-export function formatReturn(model) {
-  if (model.nominalReturnEur == null) return model.milestone;
-  const amount = formatEur(Math.abs(model.nominalReturnEur));
-  const signed = model.nominalReturnEur > 0 ? `+${amount}` : model.nominalReturnEur < 0 ? `−${amount}` : amount;
-  return `${signed} · ${model.milestone}`;
-}
-
-export function chartCaption(model) {
-  return model.seedIsBudget
-    ? 'Krivky sú ilustrácia. Štart je vložený rozpočet.'
-    : 'Bez rozpočtu ide o index potenciálu. Štart je 1 000.';
-}
 
 export function setStatus(node, message, kind) {
   if (!node) return;

@@ -1,18 +1,13 @@
 import { startPrivateApp } from '/assets/auth.js';
-import { drawChart } from '/assets/chart.js';
 import { PROJECT_COLUMNS, RESEARCH_COLUMNS, SCENARIO_COLUMNS, supabase } from '/assets/config.js';
 import {
   DECISION_LABEL,
-  chartCaption,
   clamp,
   escapeHtml,
   formatDate,
   formatEur,
-  formatPercent,
-  formatReturn,
   humanError,
   monthsLabel,
-  projectScenario,
   setStatus,
   slugify,
 } from '/assets/format.js';
@@ -27,29 +22,8 @@ const projectEmpty = document.getElementById('project-empty');
 const scenarioList = document.getElementById('scenario-list');
 const scenarioEmpty = document.getElementById('scenario-empty');
 const scenarioStatus = document.getElementById('scenario-status');
-const chart = document.getElementById('sim-chart');
 const dot = document.getElementById('live-dot');
 const dialog = document.getElementById('add-dialog');
-
-const fields = {
-  budget: document.getElementById('sim-budget'),
-  horizon: document.getElementById('sim-horizon'),
-  risk: document.getElementById('sim-risk'),
-  wind: document.getElementById('sim-wind'),
-};
-
-const outputs = {
-  budget: document.getElementById('out-budget'),
-  horizon: document.getElementById('out-horizon'),
-  risk: document.getElementById('out-risk'),
-  wind: document.getElementById('out-wind'),
-};
-
-const metrics = {
-  success: document.getElementById('metric-success'),
-  returns: document.getElementById('metric-return'),
-  risk: document.getElementById('metric-risk'),
-};
 
 const EMPTY_COPY = {
   all: 'Zatiaľ tu nie sú žiadne nápady.',
@@ -58,64 +32,72 @@ const EMPTY_COPY = {
   rejected: 'Zatiaľ nič nie je odmietnuté.',
 };
 
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 let researchItems = [];
 let projectItems = [];
 let scenarios = [];
 let filter = 'all';
 let stop = null;
 let booted = false;
-let displayed = null;
-let raf = 0;
 const inflight = new Set();
 const deleteTimers = new Map();
 
-function readScenario() {
-  return projectScenario({
-    budgetEur: Number(fields.budget.value),
-    horizonMonths: Number(fields.horizon.value),
-    riskLevel: Number(fields.risk.value),
-    externalFactor: Number(fields.wind.value),
-  });
+function panelFromHash() {
+  const hash = location.hash.replace('#', '');
+  if (hash === 'proces' || hash === 'stav') return 'proces';
+  if (hash === 'simulator') return 'simulator';
+  return 'vyskum';
 }
 
-function paintReadouts(model) {
-  outputs.budget.textContent = formatEur(model.budget);
-  outputs.horizon.textContent = monthsLabel(model.horizon);
-  outputs.risk.textContent = `${model.risk} %`;
-  outputs.wind.textContent = `${model.wind} %`;
-  metrics.success.textContent = formatPercent(model.successProbability);
-  metrics.returns.textContent = formatReturn(model);
-  metrics.risk.textContent = model.riskProfile;
-  const caption = document.getElementById('chart-caption');
-  if (caption) caption.textContent = chartCaption(model);
-}
-
-function paintSimulator(instant) {
-  const model = readScenario();
-  paintReadouts(model);
-  if (!chart) return;
-  if (instant || reduceMotion) {
-    cancelAnimationFrame(raf);
-    displayed = model.samples;
-    drawChart(chart, displayed, model);
-    return;
+function showPanel(name) {
+  for (const id of ['vyskum', 'proces', 'simulator']) {
+    const section = document.getElementById(`panel-${id}`);
+    const tab = document.querySelector(`[data-panel="${id}"]`);
+    const on = id === name;
+    if (section) section.hidden = !on;
+    if (tab) tab.setAttribute('aria-selected', String(on));
   }
-  const from = displayed || model.samples;
-  const started = performance.now();
-  cancelAnimationFrame(raf);
-  const step = (now) => {
-    const t = Math.min(1, (now - started) / 220);
-    const eased = 1 - (1 - t) ** 3;
-    const samples = {};
-    for (const key of ['optimistic', 'realistic', 'conservative']) {
-      samples[key] = model.samples[key].map((value, index) => from[key][index] + (value - from[key][index]) * eased);
-    }
-    displayed = samples;
-    drawChart(chart, displayed, model);
-    if (t < 1) raf = requestAnimationFrame(step);
-  };
-  raf = requestAnimationFrame(step);
+  const next = name === 'vyskum' ? location.pathname : `${location.pathname}#${name}`;
+  const current = `${location.pathname}${location.hash}`;
+  if (current !== next) history.replaceState(null, '', next);
+  if (name === 'simulator' && booted) {
+    refreshScenarios().catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
+  }
+}
+
+function textOf(value) {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'object') return value.label || value.title || value.name || '';
+  return '';
+}
+
+function outcomePending(row) {
+  const outcome = row?.projected_outcome;
+  if (!outcome || typeof outcome !== 'object' || Array.isArray(outcome)) return true;
+  const status = String(outcome.status || '').toLowerCase();
+  return !status || status === 'pending';
+}
+
+function aiBlock(row) {
+  if (outcomePending(row)) {
+    return '<div class="ai"><span class="badge">Čaká na AI vyhodnotenie</span></div>';
+  }
+  const outcome = row.projected_outcome || {};
+  const milestones = Array.isArray(outcome.milestones) ? outcome.milestones.map(textOf).filter(Boolean) : [];
+  const verdict = textOf(outcome.verdict);
+  const summary = textOf(outcome.summary);
+  return `
+    <div class="ai">
+      <p class="kicker">AI vyhodnotenie</p>
+      ${verdict ? `<p class="verdict">${escapeHtml(verdict)}</p>` : ''}
+      ${summary ? `<p class="muted">${escapeHtml(summary)}</p>` : ''}
+      <dl class="meta">
+        <div><dt>Miera rizika</dt><dd class="mono">${escapeHtml(row.risk_level ?? 0)} %</dd></div>
+        <div><dt>Vonkajšie faktory</dt><dd class="mono">${escapeHtml(row.external_factor ?? 0)} %</dd></div>
+      </dl>
+      ${milestones.length ? `<ul>${milestones.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
+    </div>`;
 }
 
 function renderResearch() {
@@ -147,10 +129,8 @@ function researchCard(item) {
   const when = decision === 'pending'
     ? 'Čaká na rozhodnutie'
     : `${DECISION_LABEL[decision] || decision}${item.decided_at ? ` · ${formatDate(item.decided_at)}` : ''}`;
-  const gap = item.market_gap ? escapeHtml(item.market_gap) : 'Neuvedená';
-  const effort = item.estimated_effort ? escapeHtml(item.estimated_effort) : 'Neuvedený';
   const notes = item.notes ? `<p class="note"><span>Poznámka</span> ${escapeHtml(item.notes)}</p>` : '';
-  const slug = item.proposed_slug ? `<p class="note"><span>Adresa</span> ${escapeHtml(item.proposed_slug)}</p>` : '';
+  const slug = item.proposed_slug ? `<p class="note"><span>Adresa</span> <span class="mono">${escapeHtml(item.proposed_slug)}</span></p>` : '';
   return `
     <article class="card idea">
       <div class="card-top">
@@ -158,28 +138,28 @@ function researchCard(item) {
         <time datetime="${escapeHtml(item.created_at || '')}">${escapeHtml(formatDate(item.created_at) || '')}</time>
       </div>
       <h3>${escapeHtml(item.title || 'Bez názvu')}</h3>
-      <p>${escapeHtml(item.summary || '')}</p>
+      <p class="desc">${escapeHtml(item.summary || '')}</p>
       <div class="gap">
         <span class="kicker">Trhová diera</span>
-        <p>${gap}</p>
+        <p>${escapeHtml(item.market_gap || 'Neuvedená')}</p>
       </div>
       <div class="score-line"><span>${hasScore ? `Potenciál ${score}/100` : 'Potenciál —'}</span></div>
       <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${score}" aria-label="Potenciál">
         <div class="meter-fill" data-value="${score}"></div>
       </div>
-      <p class="effort"><span>Odhad času</span> <b>${effort}</b></p>
+      <p class="effort"><span>Odhad času</span> <b>${escapeHtml(item.estimated_effort || 'Neuvedený')}</b></p>
       ${notes}
       ${slug}
-      <p class="decision-line">${escapeHtml(when)}</p>
+      <p class="decision-line mono">${escapeHtml(when)}</p>
       <div class="actions">
-        <button type="button" class="btn btn-accept" data-decision="approved" data-id="${escapeHtml(item.id)}" ${busy || decision === 'approved' ? 'disabled' : ''}>Prijať</button>
-        <button type="button" class="btn btn-reject" data-decision="rejected" data-id="${escapeHtml(item.id)}" ${busy || decision === 'rejected' ? 'disabled' : ''}>Odmietnuť</button>
+        <button type="button" class="btn btn-primary" data-decision="approved" data-id="${escapeHtml(item.id)}" ${busy || decision === 'approved' ? 'disabled' : ''}>Prijať</button>
+        <button type="button" class="btn btn-line" data-decision="rejected" data-id="${escapeHtml(item.id)}" ${busy || decision === 'rejected' ? 'disabled' : ''}>Odmietnuť</button>
       </div>
     </article>`;
 }
 
 function renderProjects() {
-  syncProjects(projectList, projectEmpty, projectItems);
+  syncProjects(projectList, projectEmpty, projectItems, 'process');
 }
 
 function renderScenarios() {
@@ -189,29 +169,19 @@ function renderScenarios() {
     return;
   }
   const rows = [...scenarios].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
-  scenarioList.innerHTML = rows.map((row) => {
-    const model = projectScenario({
-      budgetEur: row.budget_eur,
-      horizonMonths: row.horizon_months,
-      riskLevel: row.risk_level,
-      externalFactor: row.external_factor,
-    });
-    const note = row.notes ? `<p class="note">${escapeHtml(row.notes)}</p>` : '';
-    return `
+  scenarioList.innerHTML = rows.map((row) => `
       <article class="card scenario">
-        <div class="scenario-top">
+        <div class="card-top">
           <h3>${escapeHtml(row.name || 'Scenár')}</h3>
           <time datetime="${escapeHtml(row.created_at || '')}">${escapeHtml(formatDate(row.created_at) || '')}</time>
         </div>
-        <p class="muted">${escapeHtml(formatEur(model.budget))} · ${escapeHtml(monthsLabel(model.horizon))} · riziko ${model.risk} % · vietor ${model.wind} %</p>
-        <p>${escapeHtml(formatPercent(model.successProbability))} · ${escapeHtml(formatReturn(model))} · ${escapeHtml(model.riskProfile)}</p>
-        ${note}
-        <div class="scenario-actions">
-          <button type="button" class="btn btn-small" data-scenario="load" data-id="${escapeHtml(row.id)}">Načítať</button>
-          <button type="button" class="btn btn-small btn-reject" data-scenario="delete" data-id="${escapeHtml(row.id)}">Zmazať</button>
+        <p class="muted mono">${escapeHtml(formatEur(row.budget_eur || 0))} · ${escapeHtml(monthsLabel(row.horizon_months || 0))}</p>
+        ${row.notes ? `<p class="note">${escapeHtml(row.notes)}</p>` : ''}
+        ${aiBlock(row)}
+        <div class="card-actions">
+          <button type="button" class="btn btn-line" data-scenario="delete" data-id="${escapeHtml(row.id)}">Zmazať</button>
         </div>
-      </article>`;
-  }).join('');
+      </article>`).join('');
 }
 
 async function reloadAll() {
@@ -239,6 +209,16 @@ async function refreshProjects() {
   }
   projectItems = data || [];
   renderProjects();
+}
+
+async function refreshScenarios() {
+  const { data, error } = await supabase.from('simulator_scenarios').select(SCENARIO_COLUMNS).order('created_at', { ascending: false });
+  if (error) {
+    setStatus(scenarioStatus, humanError(error), 'error');
+    return;
+  }
+  scenarios = data || [];
+  renderScenarios();
 }
 
 async function decide(id, decision) {
@@ -310,21 +290,6 @@ async function addIdea(form) {
   setStatus(appStatus, 'Nápad je v zozname.', 'ok');
 }
 
-function loadScenario(id) {
-  const row = scenarios.find((item) => item.id === id);
-  if (!row) return;
-  fields.budget.value = String(row.budget_eur ?? 0);
-  fields.horizon.value = String(row.horizon_months ?? 1);
-  fields.risk.value = String(row.risk_level ?? 0);
-  fields.wind.value = String(row.external_factor ?? 0);
-  paintSimulator(true);
-  document.getElementById('simulator')?.scrollIntoView({
-    behavior: reduceMotion ? 'auto' : 'smooth',
-    block: 'start',
-  });
-  setStatus(scenarioStatus, 'Scenár je na posuvníkoch.', 'ok');
-}
-
 async function removeScenario(id, button) {
   if (button.dataset.armed !== '1') {
     button.dataset.armed = '1';
@@ -351,28 +316,37 @@ async function removeScenario(id, button) {
 async function saveScenario(event) {
   event.preventDefault();
   const name = document.getElementById('scenario-name').value.trim();
+  const budgetRaw = document.getElementById('scenario-budget').value.trim();
+  const horizonRaw = document.getElementById('scenario-horizon').value.trim();
+  const notes = document.getElementById('scenario-notes').value.trim();
+  const budget = Math.round(Number(budgetRaw));
+  const horizon = Math.round(Number(horizonRaw));
   if (!name) {
-    setStatus(scenarioStatus, 'Zadaj názov scenára.', 'error');
+    setStatus(scenarioStatus, 'Zadaj scenár alebo cieľ.', 'error');
     return;
   }
-  const model = readScenario();
-  const notes = document.getElementById('scenario-notes').value.trim();
+  if (budgetRaw === '' || horizonRaw === '') {
+    setStatus(scenarioStatus, 'Vyplň rozpočet a horizont.', 'error');
+    return;
+  }
+  if (!Number.isFinite(budget) || budget < 0 || budget > 50000) {
+    setStatus(scenarioStatus, 'Rozpočet je od 0 do 50 000 €.', 'error');
+    return;
+  }
+  if (!Number.isFinite(horizon) || horizon < 1 || horizon > 60) {
+    setStatus(scenarioStatus, 'Horizont je od 1 do 60 mesiacov.', 'error');
+    return;
+  }
   const submit = event.currentTarget.querySelector('[type="submit"]');
   submit.disabled = true;
   const { data, error } = await supabase.from('simulator_scenarios').insert({
     name: name.slice(0, 80),
-    budget_eur: model.budget,
-    horizon_months: model.horizon,
-    risk_level: model.risk,
-    external_factor: model.wind,
+    budget_eur: budget,
+    horizon_months: horizon,
+    risk_level: 0,
+    external_factor: 0,
     notes: notes || null,
-    projected_outcome: {
-      success_probability: Number(model.successProbability.toFixed(4)),
-      milestone: model.milestone,
-      risk_profile: model.riskProfile,
-      nominal_return_eur: model.nominalReturnEur,
-      multiple: Number(model.multiple.toFixed(4)),
-    },
+    projected_outcome: { status: 'pending' },
   }).select(SCENARIO_COLUMNS).single();
   submit.disabled = false;
   if (error) {
@@ -382,7 +356,7 @@ async function saveScenario(event) {
   scenarios = [data, ...scenarios.filter((item) => item.id !== data.id)];
   renderScenarios();
   event.currentTarget.reset();
-  setStatus(scenarioStatus, 'Scenár je uložený.', 'ok');
+  setStatus(scenarioStatus, 'Scenár čaká na AI vyhodnotenie.', 'ok');
 }
 
 function onRemote(table, payload) {
@@ -412,7 +386,6 @@ async function boot() {
   booted = true;
   try {
     await reloadAll();
-    requestAnimationFrame(() => requestAnimationFrame(() => paintSimulator(true)));
     stop?.();
     stop = watchTables(supabase, ['projects', 'research_items'], onRemote, (state) => {
       if (dot) dot.hidden = state !== 'SUBSCRIBED';
@@ -441,6 +414,15 @@ function reset() {
   setStatus(appStatus, '', '');
   setStatus(scenarioStatus, '', '');
 }
+
+document.getElementById('section-tabs')?.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-panel]');
+  if (!button) return;
+  showPanel(button.dataset.panel);
+});
+
+window.addEventListener('hashchange', () => showPanel(panelFromHash()));
+showPanel(panelFromHash());
 
 document.getElementById('filters')?.addEventListener('click', (event) => {
   const button = event.target.closest('[data-filter]');
@@ -480,29 +462,15 @@ document.getElementById('idea-potential')?.addEventListener('input', (event) => 
   document.getElementById('idea-potential-out').textContent = `${event.currentTarget.value}/100`;
 });
 
-for (const input of Object.values(fields)) {
-  input?.addEventListener('input', () => paintSimulator(false));
-}
-
 document.getElementById('scenario-form')?.addEventListener('submit', (event) => {
   saveScenario(event).catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
 });
 
 scenarioList?.addEventListener('click', (event) => {
-  const button = event.target.closest('button[data-scenario]');
+  const button = event.target.closest('button[data-scenario="delete"]');
   if (!button) return;
-  if (button.dataset.scenario === 'load') loadScenario(button.dataset.id);
-  if (button.dataset.scenario === 'delete') {
-    removeScenario(button.dataset.id, button).catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
-  }
+  removeScenario(button.dataset.id, button).catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
 });
-
-const chartHost = chart?.parentElement;
-if (chartHost && 'ResizeObserver' in window) {
-  new ResizeObserver(() => {
-    if (displayed) drawChart(chart, displayed, readScenario());
-  }).observe(chartHost);
-}
 
 startPrivateApp({
   title: 'Výskum',

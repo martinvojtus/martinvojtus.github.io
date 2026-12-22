@@ -3,20 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#090a0f">
+  <meta name="theme-color" content="#09090b">
   <meta name="robots" content="noindex, nofollow">
   <meta name="description" content="Súkromné prihlásenie.">
   <title>Prihlásenie</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/favicon.svg">
-  <style>html{background:#090a0f}</style>
+  <style>html{background:#09090b}</style>
   <link rel="stylesheet" href="/assets/styles.css">
 </head>
 <body>
-  <div class="ambient" aria-hidden="true"></div>
   <div id="login" class="login-screen">
     <form id="auth-form" class="login-card" novalidate data-mode="login">
-      <img class="login-mark" src="/favicon.svg" alt="" width="44" height="44">
+      <img class="login-mark" src="/favicon.svg" alt="" width="40" height="40">
       <h1 id="login-title">Prihlásenie</h1>
       <p class="hint">Pri prvej návšteve použi Registráciu.</p>
       <div class="tabs" role="tablist" aria-label="Spôsob vstupu">
@@ -45,25 +44,24 @@
         <a href="/">Domov</a>
         <a href="/research/" aria-current="page">Výskum</a>
         <a href="/projekty/">Projekty</a>
-        <button type="button" class="btn btn-small" id="sign-out">Odhlásiť sa</button>
+        <button type="button" class="btn-quiet" id="sign-out">Odhlásiť sa</button>
       </nav>
     </header>
     <p class="signed-in" id="signed-in"></p>
     <main class="wrap">
       <p class="kicker">Panel</p>
       <h1 id="app-title" tabindex="-1">Výskum</h1>
-      <p class="lede">Denný výskum, stav projektov a simulátor scenárov.</p>
-      <nav class="jumps" aria-label="Sekcie panelu">
-        <a href="#vyskum">Denný výskum</a>
-        <a href="#stav">Projekty</a>
-        <a href="#simulator">Simulátor</a>
-      </nav>
+      <div class="seg" id="section-tabs" role="tablist" aria-label="Sekcie">
+        <button type="button" role="tab" data-panel="vyskum" aria-selected="true" aria-controls="panel-vyskum">Výskum</button>
+        <button type="button" role="tab" data-panel="proces" aria-selected="false" aria-controls="panel-proces">V procese</button>
+        <button type="button" role="tab" data-panel="simulator" aria-selected="false" aria-controls="panel-simulator">Simulátor</button>
+      </div>
       <p id="app-status" class="status" role="status" aria-live="polite"></p>
 
-      <section class="section" id="vyskum">
+      <section class="panel" id="panel-vyskum" role="tabpanel">
         <div class="section-head">
           <h2>Denný výskum</h2>
-          <button type="button" class="btn btn-small" id="add-open">Pridať nápad</button>
+          <button type="button" class="btn btn-line btn-small" id="add-open">+ Nový nápad</button>
         </div>
         <div class="pills" id="filters" role="group" aria-label="Filter rozhodnutí">
           <button type="button" class="pill" data-filter="pending" aria-pressed="false">Čaká</button>
@@ -75,136 +73,92 @@
         <p id="research-empty" class="empty" hidden>Zatiaľ tu nie sú žiadne nápady.</p>
       </section>
 
-      <section class="section" id="stav">
+      <section class="panel" id="panel-proces" role="tabpanel" hidden>
         <div class="section-head">
-          <div>
-            <h2>Stav projektov</h2>
-            <p class="hint">Loading bar sa hýbe hneď, ako sa v databáze posunie postup.</p>
-          </div>
-          <span class="live" id="live-dot" hidden><span class="dot" aria-hidden="true"></span> Naživo</span>
+          <h2>V procese</h2>
+          <span class="live" id="live-dot" hidden><span class="dot" aria-hidden="true"></span> NAŽIVO</span>
         </div>
         <div id="project-list" class="stack"></div>
         <p id="project-empty" class="empty" hidden>Zatiaľ tu nie je žiadny projekt.</p>
       </section>
 
-      <section class="section" id="simulator">
+      <section class="panel" id="panel-simulator" role="tabpanel" hidden>
         <div class="section-head">
           <div>
             <h2>Simulátor</h2>
-            <p class="hint">Posuň parametre a pozri sa, ako sa môže vyvíjať výsledok.</p>
+            <p class="hint">Zadaj len svoje čísla. Riziko a vonkajšie faktory vyhodnotí AI.</p>
           </div>
         </div>
-        <div class="sim-layout">
-          <div class="stack">
-            <label class="slider">
-              <span class="slider-head"><span>Rozpočet</span><output id="out-budget" for="sim-budget">8 000 €</output></span>
-              <input id="sim-budget" type="range" min="0" max="50000" step="100" value="8000">
-              <span class="hint">0 – 50 000 €</span>
-            </label>
-            <label class="slider">
-              <span class="slider-head"><span>Časový horizont</span><output id="out-horizon" for="sim-horizon">18 mesiacov</output></span>
-              <input id="sim-horizon" type="range" min="1" max="60" step="1" value="18">
-              <span class="hint">1 – 60 mesiacov</span>
-            </label>
-            <label class="slider">
-              <span class="slider-head"><span>Miera rizika</span><output id="out-risk" for="sim-risk">35 %</output></span>
-              <input id="sim-risk" type="range" min="0" max="100" step="1" value="35">
-              <span class="hint">0 – 100 %</span>
-            </label>
-            <label class="slider">
-              <span class="slider-head"><span>Vonkajšie faktory</span><output id="out-wind" for="sim-wind">60 %</output></span>
-              <input id="sim-wind" type="range" min="0" max="100" step="1" value="60">
-              <span class="hint">Vietor do plachiet, 0 – 100 %</span>
-            </label>
-          </div>
-          <div>
-            <div class="chart-wrap">
-              <svg id="sim-chart" aria-label="Graf troch trajektórií"></svg>
-            </div>
-            <ul class="legend">
-              <li><i class="swatch swatch-opt"></i> Optimistický</li>
-              <li><i class="swatch swatch-real"></i> Realistický</li>
-              <li><i class="swatch swatch-cons"></i> Konzervatívny</li>
-            </ul>
-            <p id="chart-caption" class="hint"></p>
-            <div class="metrics">
-              <article>
-                <span class="kicker">Pravdepodobnosť úspechu</span>
-                <strong id="metric-success">–</strong>
-              </article>
-              <article>
-                <span class="kicker">Odhadovaný návrat</span>
-                <strong id="metric-return">–</strong>
-              </article>
-              <article>
-                <span class="kicker">Rizikový profil</span>
-                <strong id="metric-risk">–</strong>
-              </article>
-            </div>
-          </div>
-        </div>
-
-        <form id="scenario-form" class="stack later">
+        <form id="scenario-form" class="stack">
           <div class="field">
-            <label for="scenario-name">Názov scenára</label>
-            <input id="scenario-name" name="name" type="text" maxlength="80" autocomplete="off">
+            <label for="scenario-name">Scenár / cieľ</label>
+            <input id="scenario-name" name="name" type="text" maxlength="80" autocomplete="off" placeholder="Čo chceš simulovať">
           </div>
           <div class="field">
-            <label for="scenario-notes">Poznámka</label>
-            <textarea id="scenario-notes" name="notes" maxlength="1000"></textarea>
+            <label for="scenario-budget">Rozpočet (€)</label>
+            <input id="scenario-budget" name="budget" type="number" inputmode="numeric" min="0" max="50000" step="1" placeholder="0 – 50 000">
           </div>
-          <button type="submit" class="btn btn-primary">Uložiť scenár</button>
+          <div class="field">
+            <label for="scenario-horizon">Horizont (mesiace)</label>
+            <input id="scenario-horizon" name="horizon" type="number" inputmode="numeric" min="1" max="60" step="1" placeholder="1 – 60">
+          </div>
+          <div class="field">
+            <label for="scenario-notes">Kontext / poznámka</label>
+            <textarea id="scenario-notes" name="notes" maxlength="1000" placeholder="Voliteľné"></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Odoslať na AI vyhodnotenie</button>
           <p id="scenario-status" class="status" role="status" aria-live="polite"></p>
         </form>
-        <h2 class="later">Uložené scenáre</h2>
+        <h2 class="section">Uložené scenáre</h2>
         <div id="scenario-list" class="stack"></div>
         <p id="scenario-empty" class="empty" hidden>Zatiaľ nemáš uložený žiadny scenár.</p>
       </section>
     </main>
-  <dialog id="add-dialog" aria-labelledby="add-title">
-    <form id="add-form" class="stack" novalidate>
-      <div class="card-top">
-        <h2 id="add-title">Nový nápad</h2>
-        <button type="button" class="btn btn-small" id="add-cancel">Zrušiť</button>
-      </div>
-      <div class="field">
-        <label for="idea-title">Názov</label>
-        <input id="idea-title" name="title" type="text" maxlength="140" required>
-      </div>
-      <div class="field">
-        <label for="idea-summary">Zhrnutie</label>
-        <textarea id="idea-summary" name="summary" maxlength="2000" required></textarea>
-      </div>
-      <div class="field">
-        <label for="idea-category">Kategória</label>
-        <input id="idea-category" name="category" type="text" maxlength="80" placeholder="napr. nástroj">
-      </div>
-      <div class="field">
-        <label for="idea-gap">Trhová diera</label>
-        <textarea id="idea-gap" name="gap" maxlength="1000"></textarea>
-      </div>
-      <label class="slider">
-        <span class="slider-head"><span>Potenciál</span><output id="idea-potential-out" for="idea-potential">60/100</output></span>
-        <input id="idea-potential" type="range" min="1" max="100" step="1" value="60">
-      </label>
-      <div class="field">
-        <label for="idea-effort">Odhad času</label>
-        <input id="idea-effort" name="effort" type="text" maxlength="80" placeholder="napr. niekoľko dní">
-      </div>
-      <div class="field">
-        <label for="idea-slug">Návrh adresy</label>
-        <input id="idea-slug" name="slug" type="text" maxlength="48" placeholder="napr. kratky-nazov" autocapitalize="none" spellcheck="false">
-      </div>
-      <div class="field">
-        <label for="idea-notes">Poznámka</label>
-        <textarea id="idea-notes" name="notes" maxlength="1000"></textarea>
-      </div>
-      <div class="form-actions">
-        <button type="submit" class="btn btn-primary">Uložiť</button>
-        <p id="add-status" class="status" role="status" aria-live="polite"></p>
-      </div>
-    </form>
-  </dialog>
+
+    <dialog id="add-dialog" aria-labelledby="add-title">
+      <form id="add-form" class="stack" novalidate>
+        <div class="card-top">
+          <h2 id="add-title">Nový nápad</h2>
+          <button type="button" class="btn btn-line btn-small" id="add-cancel">Zrušiť</button>
+        </div>
+        <div class="field">
+          <label for="idea-title">Názov</label>
+          <input id="idea-title" name="title" type="text" maxlength="140">
+        </div>
+        <div class="field">
+          <label for="idea-summary">Zhrnutie</label>
+          <textarea id="idea-summary" name="summary" maxlength="2000"></textarea>
+        </div>
+        <div class="field">
+          <label for="idea-category">Kategória</label>
+          <input id="idea-category" name="category" type="text" maxlength="80" placeholder="napr. nástroj">
+        </div>
+        <div class="field">
+          <label for="idea-gap">Trhová diera</label>
+          <textarea id="idea-gap" name="gap" maxlength="1000"></textarea>
+        </div>
+        <label class="slider">
+          <span class="slider-head"><span>Potenciál</span><output id="idea-potential-out" for="idea-potential">60/100</output></span>
+          <input id="idea-potential" type="range" min="1" max="100" step="1" value="60">
+        </label>
+        <div class="field">
+          <label for="idea-effort">Odhad času</label>
+          <input id="idea-effort" name="effort" type="text" maxlength="80" placeholder="napr. niekoľko dní">
+        </div>
+        <div class="field">
+          <label for="idea-slug">Návrh adresy</label>
+          <input id="idea-slug" name="slug" type="text" maxlength="48" placeholder="napr. kratky-nazov" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="idea-notes">Poznámka</label>
+          <textarea id="idea-notes" name="notes" maxlength="1000"></textarea>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Uložiť</button>
+          <p id="add-status" class="status" role="status" aria-live="polite"></p>
+        </div>
+      </form>
+    </dialog>
   </div>
   <script type="module" src="/assets/research.js"></script>
 </body>
