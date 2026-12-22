@@ -57,6 +57,25 @@ export function formatEur(value) {
   }).format(Math.round(Number(value) || 0));
 }
 
+const REJECTED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function rejectedExpiresAt(item) {
+  const base = Date.parse(item?.decided_at || item?.created_at || '');
+  if (!Number.isFinite(base)) return 0;
+  return base + REJECTED_TTL_MS;
+}
+
+export function rejectedCountdown(item, now = Date.now()) {
+  const remaining = rejectedExpiresAt(item) - now;
+  if (remaining < 60 * 60 * 1000) return 'Zmizne čoskoro';
+  const totalMinutes = Math.floor(remaining / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days >= 1) return `Zmizne o ${days}d ${hours}h`;
+  return `Zmizne o ${hours}h ${minutes}m`;
+}
+
 export function formatDate(value) {
   if (!value) return '';
   const date = new Date(value);
