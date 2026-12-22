@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050506">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="description" content="Súkromné prihlásenie.">
+  <title>Prihlásenie</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/favicon.svg">
+  <style>html{background:#050506}</style>
+  <link rel="stylesheet" href="/assets/styles.css?v=24">
+</head>
+<body>
+  <div id="login" class="login-screen">
+    <form id="auth-form" class="login-card" novalidate data-mode="login">
+      <img class="login-mark" src="/favicon.svg" alt="" width="40" height="40">
+      <h1 id="login-title">Prihlásenie</h1>
+      <p class="hint">Pri prvej návšteve použi Registráciu.</p>
+      <div class="tabs" role="tablist" aria-label="Spôsob vstupu">
+        <button type="button" class="tab is-active" id="tab-login" role="tab" aria-selected="true">Prihlásenie</button>
+        <button type="button" class="tab" id="tab-register" role="tab" aria-selected="false">Registrácia</button>
+      </div>
+      <div class="field">
+        <label for="auth-email">E-mail</label>
+        <input id="auth-email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="auth-password">Heslo</label>
+        <input id="auth-password" name="password" type="password" autocomplete="current-password">
+      </div>
+      <p id="auth-hint" class="hint" hidden>Po registrácii príde potvrdzovací e-mail. Otvor ho a potom sa prihlás.</p>
+      <button type="submit" class="btn btn-primary" id="auth-submit">Prihlásiť sa</button>
+      <p id="auth-status" class="status" role="status" aria-live="polite"></p>
+      <noscript><p class="status is-error">Na prihlásenie treba zapnúť JavaScript.</p></noscript>
+    </form>
+  </div>
+
+  <div id="app" hidden>
+    <header class="top">
+      <a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28"><span>Prehľad</span></a>
+      <nav class="top-actions" aria-label="Navigácia">
+        <a href="/">Domov</a>
+        <a href="/research/">Výskum</a>
+        <a href="/projekty/">Projekty</a>
+        <button type="button" class="btn-quiet" id="sign-out">Odhlásiť sa</button>
+      </nav>
+    </header>
+    <p class="signed-in" id="signed-in"></p>
+    <main class="wrap">
+      <p class="kicker">Aplikácia</p>
+      <h1 id="app-title">Lokálny AI asistent pre zmenárov</h1>
+      <p class="lede">Zmena C, budík a odchod z Vrbova. Všetko ostáva v tomto prehliadači.</p>
+
+      <section class="card tool-grid">
+        <div class="field">
+          <label for="shift-date">Dátum</label>
+          <input id="shift-date" type="date">
+        </div>
+        <button type="button" class="btn btn-line" id="jump-start">Štart Zmeny C: 4. 1. 2027</button>
+        <div class="card-top">
+          <h2 id="shift-day"></h2>
+          <span class="shift-pill" id="shift-badge"></span>
+        </div>
+        <p class="stage" id="shift-hours"></p>
+        <dl class="fact-grid">
+          <div class="fact">
+            <dt>Budík</dt>
+            <dd id="alarm-time">—</dd>
+          </div>
+          <div class="fact">
+            <dt>Odchod z Vrbova</dt>
+            <dd id="leave-time">—</dd>
+          </div>
+          <div class="fact">
+            <dt>Odporúčaný spánok</dt>
+            <dd id="sleep-window">—</dd>
+          </div>
+        </dl>
+        <p class="muted">Trasa: Vrbov → Janovce → D1 → Svit</p>
+      </section>
+
+      <section class="card tool-grid">
+        <h2>Riziko na ceste</h2>
+        <div class="risk-row" id="risk-row" role="group" aria-label="Riziko na ceste">
+          <button type="button" class="pill" data-risk="1" aria-pressed="false">1</button>
+          <button type="button" class="pill" data-risk="2" aria-pressed="false">2</button>
+          <button type="button" class="pill" data-risk="3" aria-pressed="false">3</button>
+          <button type="button" class="pill" data-risk="4" aria-pressed="false">4</button>
+          <button type="button" class="pill" data-risk="5" aria-pressed="false">5</button>
+        </div>
+        <p class="muted">1 = Suchá cesta · 5 = Krupobitie/poľadovica</p>
+        <p id="risk-note" class="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="section">
+        <h2>Najbližších 14 dní</h2>
+        <div id="schedule-list" class="schedule-list"></div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/assets/zmenar-asistent.js?v=24"></script>
+</body>
+</html>

@@ -1,5 +1,5 @@
-import { startPrivateApp } from '/assets/auth.js?v=23';
-import { PROJECT_COLUMNS, RESEARCH_COLUMNS, supabase } from '/assets/config.js?v=23';
+import { startPrivateApp } from '/assets/auth.js?v=24';
+import { PROJECT_COLUMNS, RESEARCH_COLUMNS, supabase } from '/assets/config.js?v=24';
 import {
   DECISION_LABEL,
   clamp,
@@ -10,9 +10,9 @@ import {
   rejectedExpiresAt,
   setStatus,
   slugify,
-} from '/assets/format.js?v=23';
-import { applyChange, watchTables } from '/assets/live.js?v=23';
-import { pausePatch, resumePatch, syncProjects } from '/assets/projects-ui.js?v=23';
+} from '/assets/format.js?v=24';
+import { applyChange, watchTables } from '/assets/live.js?v=24';
+import { pausePatch, resumePatch, syncProjects } from '/assets/projects-ui.js?v=24';
 
 const appStatus = document.getElementById('app-status');
 const researchList = document.getElementById('research-list');
@@ -167,14 +167,24 @@ function renderProjects() {
   if (pausedCount) pausedCount.textContent = String(paused.length);
 }
 
+async function invokeBuild(body) {
+  const { error } = await supabase.functions.invoke('trigger-build', { body });
+  if (error) {
+    setStatus(appStatus, 'Stavba sa nespustila. Skús to znova.', 'error');
+    return false;
+  }
+  return true;
+}
+
 async function updateProject(id, patch) {
   const { data, error } = await supabase.from('projects').update(patch).eq('id', id).select(PROJECT_COLUMNS).single();
   if (error) {
     setStatus(appStatus, humanError(error), 'error');
-    return;
+    return false;
   }
   projectItems = projectItems.map((project) => (project.id === data.id ? data : project));
   renderProjects();
+  return true;
 }
 
 async function reloadAll() {
@@ -219,8 +229,12 @@ async function decide(id, decision) {
   }
   researchItems = researchItems.map((item) => (item.id === data.id ? data : item));
   renderResearch();
-  setStatus(appStatus, decision === 'approved' ? 'Nápad je prijatý. Projekt sa založí sám.' : 'Nápad je odmietnutý.', 'ok');
-  if (decision === 'approved') refreshProjects().catch((refreshError) => setStatus(appStatus, humanError(refreshError), 'error'));
+  setStatus(appStatus, decision === 'approved' ? 'Nápad je prijatý. Stavba sa spúšťa.' : 'Nápad je odmietnutý.', 'ok');
+  if (decision === 'approved') {
+    const started = await invokeBuild({ research_item_id: id });
+    if (started) setStatus(appStatus, 'Nápad je prijatý. Stavba beží.', 'ok');
+    refreshProjects().catch((refreshError) => setStatus(appStatus, humanError(refreshError), 'error'));
+  }
 }
 
 async function addIdea(form) {
@@ -431,10 +445,12 @@ function onProjectAction(event) {
   const card = button.closest('[data-project-id]');
   if (!card) return;
   button.disabled = true;
-  const patch = button.dataset.projectAction === 'pause'
-    ? pausePatch()
-    : resumePatch(card.dataset.progress);
+  const resuming = button.dataset.projectAction !== 'pause';
+  const patch = resuming ? resumePatch(card.dataset.progress) : pausePatch();
   updateProject(card.dataset.projectId, patch)
+    .then(async (ok) => {
+      if (ok && resuming) await invokeBuild({ project_id: card.dataset.projectId });
+    })
     .catch((error) => setStatus(appStatus, humanError(error), 'error'))
     .finally(() => { button.disabled = false; });
 }

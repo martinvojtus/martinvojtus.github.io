@@ -1,7 +1,13 @@
-import { supabase } from '/assets/config.js?v=23';
-import { humanError, setStatus, validEmail } from '/assets/format.js?v=23';
+import { supabase } from '/assets/config.js?v=24';
+import { humanError, setStatus, validEmail } from '/assets/format.js?v=24';
+
+const ALLOWED_EMAIL = 'martinvojtus@icloud.com';
 
 let formBound = false;
+
+function allowedSession(session) {
+  return String(session?.user?.email || '').trim().toLowerCase() === ALLOWED_EMAIL;
+}
 
 function setMode(mode) {
   const register = mode === 'register';
@@ -55,6 +61,11 @@ async function submitAuth() {
 
   if (!validEmail(email)) {
     setStatus(status, 'Zadaj platný e-mail.', 'error');
+    emailInput.focus();
+    return;
+  }
+  if (email !== ALLOWED_EMAIL) {
+    setStatus(status, 'Tento účet sem nemá prístup.', 'error');
     emailInput.focus();
     return;
   }
@@ -146,7 +157,11 @@ export function startPrivateApp({ title, onSignedIn, onSignedOut }) {
       if (active === id) return;
       active = id;
       if (!session) showOut();
-      else showIn(session);
+      else if (!allowedSession(session)) {
+        showOut();
+        supabase.auth.signOut().catch(() => {});
+        setStatus(document.getElementById('auth-status'), 'Tento účet sem nemá prístup.', 'error');
+      } else showIn(session);
     }, 0);
   });
 }
