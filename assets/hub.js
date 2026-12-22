@@ -1,8 +1,8 @@
-import { startPrivateApp } from '/assets/auth.js';
-import { PROJECT_COLUMNS, supabase } from '/assets/config.js';
-import { humanError, setStatus, skCount } from '/assets/format.js';
-import { watchTables } from '/assets/live.js';
-import { syncProjects } from '/assets/projects-ui.js';
+import { startPrivateApp } from '/assets/auth.js?v=23';
+import { PROJECT_COLUMNS, supabase } from '/assets/config.js?v=23';
+import { humanError, setStatus, skCount } from '/assets/format.js?v=23';
+import { watchTables } from '/assets/live.js?v=23';
+import { syncProjects } from '/assets/projects-ui.js?v=23';
 
 const liveValue = document.getElementById('stat-live');
 const wipValue = document.getElementById('stat-wip');

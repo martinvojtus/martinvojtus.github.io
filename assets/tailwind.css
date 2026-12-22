@@ -209,15 +209,19 @@
   }
 
   .seg {
-    @apply mt-7 grid w-full grid-cols-2 gap-1 rounded-xl border border-zinc-800/80 bg-zinc-900/80 p-1;
+    @apply mt-7 grid w-full grid-cols-3 gap-1 rounded-xl border border-zinc-800/80 bg-zinc-900/80 p-1;
   }
 
   .seg button {
-    @apply min-h-11 rounded-lg border-0 bg-transparent px-2 text-sm text-zinc-400 transition;
+    @apply min-h-11 whitespace-nowrap rounded-lg border-0 bg-transparent px-1 text-[0.72rem] text-zinc-400 transition;
   }
 
   .seg button[aria-selected="true"] {
     @apply bg-zinc-100 text-zinc-950;
+  }
+
+  .tab-count {
+    @apply ml-1 font-mono text-[0.7rem] tabular-nums;
   }
 
   .panel {

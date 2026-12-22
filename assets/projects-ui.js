@@ -1,4 +1,4 @@
-import { STATUS_LABEL, clamp, formatDate, safeUrl } from '/assets/format.js';
+import { STATUS_LABEL, clamp, formatDate, safeUrl } from '/assets/format.js?v=23';
 
 const STATUSES = new Set(['planning', 'building', 'testing', 'live', 'paused']);
 
@@ -21,7 +21,12 @@ function cardTemplate(variant) {
           <dd data-field="eta"></dd>
         </div>
       </dl>`;
-  const link = variant === 'wip' ? '' : `
+  const action = variant === 'paused'
+    ? `<div class="card-actions"><button type="button" class="btn btn-line" data-project-action="resume">Opäť spustiť</button></div>`
+    : (variant === 'wip' || variant === 'process' || variant === 'paused-process')
+      ? `<div class="card-actions"><button type="button" class="btn btn-line" data-project-action="pause">Pozastaviť</button></div>`
+      : '';
+  const link = variant === 'wip' || variant === 'paused' ? '' : `
       <div class="card-actions">
         <a class="btn btn-primary" data-field="preview" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Pozrieť výsledok ↗</a>
         <p class="muted" data-field="no-preview" hidden>Odkaz zatiaľ nie je.</p>
@@ -38,6 +43,7 @@ function cardTemplate(variant) {
       ${meter}
       ${facts}
       ${link}
+      ${action}
     </article>`;
   return holder.firstElementChild;
 }
@@ -46,6 +52,7 @@ function paint(card, project, fromZero) {
   const status = STATUSES.has(project.status) ? project.status : 'planning';
   const pct = clamp(Math.round(Number(project.progress) || 0), 0, 100);
   card.querySelector('[data-field="name"]').textContent = project.name || 'Bez názvu';
+  card.dataset.progress = String(pct);
   const badge = card.querySelector('[data-field="status"]');
   badge.className = status === 'live' ? 'badge badge-live' : 'badge';
   badge.textContent = STATUS_LABEL[status];
@@ -95,6 +102,19 @@ function paint(card, project, fromZero) {
     link.removeAttribute('href');
     if (missing) missing.hidden = false;
   }
+}
+
+export function pausePatch() {
+  return { status: 'paused', stage_label: 'Pozastavené', eta_label: 'Pozastavené' };
+}
+
+export function resumePatch(progress) {
+  const value = Number(progress) || 0;
+  return {
+    status: value >= 25 ? 'building' : 'planning',
+    stage_label: value >= 25 ? 'Vývoj' : 'Plánovanie',
+    eta_label: 'V riešení',
+  };
 }
 
 export function syncProjects(container, emptyNode, projects, variant = 'process') {
