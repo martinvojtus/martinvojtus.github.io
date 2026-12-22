@@ -3,6 +3,7 @@ import { PROJECT_COLUMNS, supabase } from '/assets/config.js';
 import { humanError, setStatus } from '/assets/format.js';
 import { applyChange, watchTables } from '/assets/live.js';
 import { syncProjects } from '/assets/projects-ui.js';
+import { bindTimeMachine, closeTimeMachine } from '/assets/time-machine.js';
 
 const doneList = document.getElementById('done-list');
 const doneEmpty = document.getElementById('done-empty');
@@ -63,8 +64,11 @@ function reset() {
   if (doneEmpty) doneEmpty.hidden = true;
   if (wipEmpty) wipEmpty.hidden = true;
   if (dot) dot.hidden = true;
+  closeTimeMachine();
   setStatus(status, '', '');
 }
+
+bindTimeMachine();
 
 startPrivateApp({
   title: 'Projekty',

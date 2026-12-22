@@ -54,7 +54,6 @@
       <div class="seg" id="section-tabs" role="tablist" aria-label="Sekcie">
         <button type="button" role="tab" data-panel="vyskum" aria-selected="true" aria-controls="panel-vyskum">Výskum</button>
         <button type="button" role="tab" data-panel="proces" aria-selected="false" aria-controls="panel-proces">V procese</button>
-        <button type="button" role="tab" data-panel="simulator" aria-selected="false" aria-controls="panel-simulator">Simulátor</button>
       </div>
       <p id="app-status" class="status" role="status" aria-live="polite"></p>
 
@@ -82,37 +81,6 @@
         <p id="project-empty" class="empty" hidden>Zatiaľ tu nie je žiadny projekt.</p>
       </section>
 
-      <section class="panel" id="panel-simulator" role="tabpanel" hidden>
-        <div class="section-head">
-          <div>
-            <h2>Simulátor</h2>
-            <p class="hint">Zadaj len svoje čísla. Riziko a vonkajšie faktory vyhodnotí AI.</p>
-          </div>
-        </div>
-        <form id="scenario-form" class="stack">
-          <div class="field">
-            <label for="scenario-name">Scenár / cieľ</label>
-            <input id="scenario-name" name="name" type="text" maxlength="80" autocomplete="off" placeholder="Čo chceš simulovať">
-          </div>
-          <div class="field">
-            <label for="scenario-budget">Rozpočet (€)</label>
-            <input id="scenario-budget" name="budget" type="number" inputmode="numeric" min="0" max="50000" step="1" placeholder="0 – 50 000">
-          </div>
-          <div class="field">
-            <label for="scenario-horizon">Horizont (mesiace)</label>
-            <input id="scenario-horizon" name="horizon" type="number" inputmode="numeric" min="1" max="60" step="1" placeholder="1 – 60">
-          </div>
-          <div class="field">
-            <label for="scenario-notes">Kontext / poznámka</label>
-            <textarea id="scenario-notes" name="notes" maxlength="1000" placeholder="Voliteľné"></textarea>
-          </div>
-          <button type="submit" class="btn btn-primary">Odoslať na AI vyhodnotenie</button>
-          <p id="scenario-status" class="status" role="status" aria-live="polite"></p>
-        </form>
-        <h2 class="section">Uložené scenáre</h2>
-        <div id="scenario-list" class="stack"></div>
-        <p id="scenario-empty" class="empty" hidden>Zatiaľ nemáš uložený žiadny scenár.</p>
-      </section>
     </main>
 
     <dialog id="add-dialog" aria-labelledby="add-title">

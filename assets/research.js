@@ -1,27 +1,23 @@
 import { startPrivateApp } from '/assets/auth.js';
-import { PROJECT_COLUMNS, RESEARCH_COLUMNS, SCENARIO_COLUMNS, supabase } from '/assets/config.js';
+import { PROJECT_COLUMNS, RESEARCH_COLUMNS, supabase } from '/assets/config.js';
 import {
   DECISION_LABEL,
   clamp,
   escapeHtml,
   formatDate,
-  formatEur,
   humanError,
-  monthsLabel,
   setStatus,
   slugify,
 } from '/assets/format.js';
 import { applyChange, watchTables } from '/assets/live.js';
 import { syncProjects } from '/assets/projects-ui.js';
+import { bindTimeMachine, closeTimeMachine } from '/assets/time-machine.js';
 
 const appStatus = document.getElementById('app-status');
 const researchList = document.getElementById('research-list');
 const researchEmpty = document.getElementById('research-empty');
 const projectList = document.getElementById('project-list');
 const projectEmpty = document.getElementById('project-empty');
-const scenarioList = document.getElementById('scenario-list');
-const scenarioEmpty = document.getElementById('scenario-empty');
-const scenarioStatus = document.getElementById('scenario-status');
 const dot = document.getElementById('live-dot');
 const dialog = document.getElementById('add-dialog');
 
@@ -34,22 +30,19 @@ const EMPTY_COPY = {
 
 let researchItems = [];
 let projectItems = [];
-let scenarios = [];
 let filter = 'all';
 let stop = null;
 let booted = false;
 const inflight = new Set();
-const deleteTimers = new Map();
 
 function panelFromHash() {
   const hash = location.hash.replace('#', '');
   if (hash === 'proces' || hash === 'stav') return 'proces';
-  if (hash === 'simulator') return 'simulator';
   return 'vyskum';
 }
 
 function showPanel(name) {
-  for (const id of ['vyskum', 'proces', 'simulator']) {
+  for (const id of ['vyskum', 'proces']) {
     const section = document.getElementById(`panel-${id}`);
     const tab = document.querySelector(`[data-panel="${id}"]`);
     const on = id === name;
@@ -59,45 +52,6 @@ function showPanel(name) {
   const next = name === 'vyskum' ? location.pathname : `${location.pathname}#${name}`;
   const current = `${location.pathname}${location.hash}`;
   if (current !== next) history.replaceState(null, '', next);
-  if (name === 'simulator' && booted) {
-    refreshScenarios().catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
-  }
-}
-
-function textOf(value) {
-  if (value == null) return '';
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number') return String(value);
-  if (typeof value === 'object') return value.label || value.title || value.name || '';
-  return '';
-}
-
-function outcomePending(row) {
-  const outcome = row?.projected_outcome;
-  if (!outcome || typeof outcome !== 'object' || Array.isArray(outcome)) return true;
-  const status = String(outcome.status || '').toLowerCase();
-  return !status || status === 'pending';
-}
-
-function aiBlock(row) {
-  if (outcomePending(row)) {
-    return '<div class="ai"><span class="badge">Čaká na AI vyhodnotenie</span></div>';
-  }
-  const outcome = row.projected_outcome || {};
-  const milestones = Array.isArray(outcome.milestones) ? outcome.milestones.map(textOf).filter(Boolean) : [];
-  const verdict = textOf(outcome.verdict);
-  const summary = textOf(outcome.summary);
-  return `
-    <div class="ai">
-      <p class="kicker">AI vyhodnotenie</p>
-      ${verdict ? `<p class="verdict">${escapeHtml(verdict)}</p>` : ''}
-      ${summary ? `<p class="muted">${escapeHtml(summary)}</p>` : ''}
-      <dl class="meta">
-        <div><dt>Miera rizika</dt><dd class="mono">${escapeHtml(row.risk_level ?? 0)} %</dd></div>
-        <div><dt>Vonkajšie faktory</dt><dd class="mono">${escapeHtml(row.external_factor ?? 0)} %</dd></div>
-      </dl>
-      ${milestones.length ? `<ul>${milestones.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>` : ''}
-    </div>`;
 }
 
 function renderResearch() {
@@ -155,6 +109,9 @@ function researchCard(item) {
         <button type="button" class="btn btn-primary" data-decision="approved" data-id="${escapeHtml(item.id)}" ${busy || decision === 'approved' ? 'disabled' : ''}>Prijať</button>
         <button type="button" class="btn btn-line" data-decision="rejected" data-id="${escapeHtml(item.id)}" ${busy || decision === 'rejected' ? 'disabled' : ''}>Odmietnuť</button>
       </div>
+      <div class="card-actions">
+        <button type="button" class="btn btn-line" data-time="research" data-id="${escapeHtml(item.id)}">Stroj času</button>
+      </div>
     </article>`;
 }
 
@@ -162,42 +119,17 @@ function renderProjects() {
   syncProjects(projectList, projectEmpty, projectItems, 'process');
 }
 
-function renderScenarios() {
-  if (scenarioEmpty) scenarioEmpty.hidden = scenarios.length !== 0;
-  if (!scenarios.length) {
-    scenarioList.replaceChildren();
-    return;
-  }
-  const rows = [...scenarios].sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
-  scenarioList.innerHTML = rows.map((row) => `
-      <article class="card scenario">
-        <div class="card-top">
-          <h3>${escapeHtml(row.name || 'Scenár')}</h3>
-          <time datetime="${escapeHtml(row.created_at || '')}">${escapeHtml(formatDate(row.created_at) || '')}</time>
-        </div>
-        <p class="muted mono">${escapeHtml(formatEur(row.budget_eur || 0))} · ${escapeHtml(monthsLabel(row.horizon_months || 0))}</p>
-        ${row.notes ? `<p class="note">${escapeHtml(row.notes)}</p>` : ''}
-        ${aiBlock(row)}
-        <div class="card-actions">
-          <button type="button" class="btn btn-line" data-scenario="delete" data-id="${escapeHtml(row.id)}">Zmazať</button>
-        </div>
-      </article>`).join('');
-}
-
 async function reloadAll() {
   setStatus(appStatus, 'Načítavam…', 'info');
-  const [researchRes, projectRes, scenarioRes] = await Promise.all([
+  const [researchRes, projectRes] = await Promise.all([
     supabase.from('research_items').select(RESEARCH_COLUMNS).order('created_at', { ascending: false }),
     supabase.from('projects').select(PROJECT_COLUMNS).order('updated_at', { ascending: false }),
-    supabase.from('simulator_scenarios').select(SCENARIO_COLUMNS).order('created_at', { ascending: false }),
   ]);
-  const failure = researchRes.error || projectRes.error || scenarioRes.error;
+  const failure = researchRes.error || projectRes.error;
   researchItems = researchRes.data || [];
   projectItems = projectRes.data || [];
-  scenarios = scenarioRes.data || [];
   renderResearch();
   renderProjects();
-  renderScenarios();
   setStatus(appStatus, failure ? humanError(failure) : '', failure ? 'error' : '');
 }
 
@@ -209,16 +141,6 @@ async function refreshProjects() {
   }
   projectItems = data || [];
   renderProjects();
-}
-
-async function refreshScenarios() {
-  const { data, error } = await supabase.from('simulator_scenarios').select(SCENARIO_COLUMNS).order('created_at', { ascending: false });
-  if (error) {
-    setStatus(scenarioStatus, humanError(error), 'error');
-    return;
-  }
-  scenarios = data || [];
-  renderScenarios();
 }
 
 async function decide(id, decision) {
@@ -290,75 +212,6 @@ async function addIdea(form) {
   setStatus(appStatus, 'Nápad je v zozname.', 'ok');
 }
 
-async function removeScenario(id, button) {
-  if (button.dataset.armed !== '1') {
-    button.dataset.armed = '1';
-    button.textContent = 'Zmazať?';
-    clearTimeout(deleteTimers.get(id));
-    deleteTimers.set(id, setTimeout(() => {
-      button.dataset.armed = '';
-      button.textContent = 'Zmazať';
-    }, 3000));
-    return;
-  }
-  button.disabled = true;
-  const { error } = await supabase.from('simulator_scenarios').delete().eq('id', id);
-  if (error) {
-    button.disabled = false;
-    setStatus(scenarioStatus, humanError(error), 'error');
-    return;
-  }
-  scenarios = scenarios.filter((item) => item.id !== id);
-  renderScenarios();
-  setStatus(scenarioStatus, 'Scenár je zmazaný.', 'ok');
-}
-
-async function saveScenario(event) {
-  event.preventDefault();
-  const name = document.getElementById('scenario-name').value.trim();
-  const budgetRaw = document.getElementById('scenario-budget').value.trim();
-  const horizonRaw = document.getElementById('scenario-horizon').value.trim();
-  const notes = document.getElementById('scenario-notes').value.trim();
-  const budget = Math.round(Number(budgetRaw));
-  const horizon = Math.round(Number(horizonRaw));
-  if (!name) {
-    setStatus(scenarioStatus, 'Zadaj scenár alebo cieľ.', 'error');
-    return;
-  }
-  if (budgetRaw === '' || horizonRaw === '') {
-    setStatus(scenarioStatus, 'Vyplň rozpočet a horizont.', 'error');
-    return;
-  }
-  if (!Number.isFinite(budget) || budget < 0 || budget > 50000) {
-    setStatus(scenarioStatus, 'Rozpočet je od 0 do 50 000 €.', 'error');
-    return;
-  }
-  if (!Number.isFinite(horizon) || horizon < 1 || horizon > 60) {
-    setStatus(scenarioStatus, 'Horizont je od 1 do 60 mesiacov.', 'error');
-    return;
-  }
-  const submit = event.currentTarget.querySelector('[type="submit"]');
-  submit.disabled = true;
-  const { data, error } = await supabase.from('simulator_scenarios').insert({
-    name: name.slice(0, 80),
-    budget_eur: budget,
-    horizon_months: horizon,
-    risk_level: 0,
-    external_factor: 0,
-    notes: notes || null,
-    projected_outcome: { status: 'pending' },
-  }).select(SCENARIO_COLUMNS).single();
-  submit.disabled = false;
-  if (error) {
-    setStatus(scenarioStatus, humanError(error), 'error');
-    return;
-  }
-  scenarios = [data, ...scenarios.filter((item) => item.id !== data.id)];
-  renderScenarios();
-  event.currentTarget.reset();
-  setStatus(scenarioStatus, 'Scenár čaká na AI vyhodnotenie.', 'ok');
-}
-
 function onRemote(table, payload) {
   if (table === 'research_items') {
     const next = applyChange(researchItems, payload);
@@ -402,17 +255,14 @@ function reset() {
   booted = false;
   researchItems = [];
   projectItems = [];
-  scenarios = [];
   inflight.clear();
+  closeTimeMachine();
   if (researchList) researchList.replaceChildren();
   if (projectList) projectList.replaceChildren();
-  if (scenarioList) scenarioList.replaceChildren();
   if (researchEmpty) researchEmpty.hidden = true;
   if (projectEmpty) projectEmpty.hidden = true;
-  if (scenarioEmpty) scenarioEmpty.hidden = true;
   if (dot) dot.hidden = true;
   setStatus(appStatus, '', '');
-  setStatus(scenarioStatus, '', '');
 }
 
 document.getElementById('section-tabs')?.addEventListener('click', (event) => {
@@ -462,15 +312,7 @@ document.getElementById('idea-potential')?.addEventListener('input', (event) => 
   document.getElementById('idea-potential-out').textContent = `${event.currentTarget.value}/100`;
 });
 
-document.getElementById('scenario-form')?.addEventListener('submit', (event) => {
-  saveScenario(event).catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
-});
-
-scenarioList?.addEventListener('click', (event) => {
-  const button = event.target.closest('button[data-scenario="delete"]');
-  if (!button) return;
-  removeScenario(button.dataset.id, button).catch((error) => setStatus(scenarioStatus, humanError(error), 'error'));
-});
+bindTimeMachine();
 
 startPrivateApp({
   title: 'Výskum',

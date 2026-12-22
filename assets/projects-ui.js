@@ -26,6 +26,10 @@ function cardTemplate(variant) {
         <a class="btn btn-primary" data-field="preview" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">Pozrieť výsledok ↗</a>
         <p class="muted" data-field="no-preview" hidden>Odkaz zatiaľ nie je.</p>
       </div>`;
+  const time = `
+      <div class="card-actions">
+        <button type="button" class="btn btn-line" data-time="project">Stroj času</button>
+      </div>`;
   const holder = document.createElement('div');
   holder.innerHTML = `
     <article class="card project-card" data-variant="${variant}">
@@ -38,6 +42,7 @@ function cardTemplate(variant) {
       ${meter}
       ${facts}
       ${link}
+      ${time}
     </article>`;
   return holder.firstElementChild;
 }
@@ -46,6 +51,8 @@ function paint(card, project, fromZero) {
   const status = STATUSES.has(project.status) ? project.status : 'planning';
   const pct = clamp(Math.round(Number(project.progress) || 0), 0, 100);
   card.querySelector('[data-field="name"]').textContent = project.name || 'Bez názvu';
+  const timeButton = card.querySelector('[data-time="project"]');
+  if (timeButton) timeButton.dataset.id = project.id;
   const badge = card.querySelector('[data-field="status"]');
   badge.className = status === 'live' ? 'badge badge-live' : 'badge';
   badge.textContent = STATUS_LABEL[status];
