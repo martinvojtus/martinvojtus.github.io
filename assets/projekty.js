@@ -3,9 +3,12 @@ import { PROJECT_COLUMNS, supabase } from '/assets/config.js';
 import { humanError, setStatus } from '/assets/format.js';
 import { applyChange, watchTables } from '/assets/live.js';
 import { syncProjects } from '/assets/projects-ui.js';
+import { bindTimeMachine, closeTimeMachine } from '/assets/time-machine.js';
 
-const list = document.getElementById('project-list');
-const empty = document.getElementById('project-empty');
+const doneList = document.getElementById('done-list');
+const doneEmpty = document.getElementById('done-empty');
+const wipList = document.getElementById('wip-list');
+const wipEmpty = document.getElementById('wip-empty');
 const status = document.getElementById('app-status');
 const dot = document.getElementById('live-dot');
 
@@ -13,7 +16,8 @@ let projects = [];
 let stop = null;
 
 function render() {
-  syncProjects(list, empty, projects);
+  syncProjects(doneList, doneEmpty, projects.filter((project) => project.status === 'live'), 'done');
+  syncProjects(wipList, wipEmpty, projects.filter((project) => project.status !== 'live'), 'wip');
 }
 
 async function load() {
@@ -55,11 +59,16 @@ function reset() {
   stop?.();
   stop = null;
   projects = [];
-  if (list) list.replaceChildren();
-  if (empty) empty.hidden = true;
+  if (doneList) doneList.replaceChildren();
+  if (wipList) wipList.replaceChildren();
+  if (doneEmpty) doneEmpty.hidden = true;
+  if (wipEmpty) wipEmpty.hidden = true;
   if (dot) dot.hidden = true;
+  closeTimeMachine();
   setStatus(status, '', '');
 }
+
+bindTimeMachine();
 
 startPrivateApp({
   title: 'Projekty',
