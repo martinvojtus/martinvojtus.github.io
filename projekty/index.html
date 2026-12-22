@@ -13,7 +13,7 @@
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/favicon.svg">
   <style>html{background:#050506}</style>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <link rel="stylesheet" href="/assets/styles.css?v=23">
 </head>
 <body>
   <div id="login" class="login-screen">
@@ -59,21 +59,32 @@
         </div>
         <span class="live" id="live-dot" hidden><span class="dot" aria-hidden="true"></span> NAŽIVO</span>
       </div>
+      <div class="seg" id="section-tabs" role="tablist" aria-label="Sekcie">
+        <button type="button" role="tab" data-panel="hotove" aria-selected="true" aria-controls="panel-hotove">Hotové</button>
+        <button type="button" role="tab" data-panel="rozpracovane" aria-selected="false" aria-controls="panel-rozpracovane">Rozpracované</button>
+        <button type="button" role="tab" data-panel="pozastavene" aria-selected="false" aria-controls="panel-pozastavene">Pozastavené <span class="tab-count" id="paused-count">0</span></button>
+      </div>
       <p id="app-status" class="status" role="status" aria-live="polite"></p>
 
-      <section class="section" aria-labelledby="done-heading">
+      <section class="panel" id="panel-hotove" role="tabpanel">
         <h2 id="done-heading">Hotové</h2>
         <div id="done-list" class="stack"></div>
         <p id="done-empty" class="empty" hidden>Zatiaľ nič nie je hotové.</p>
       </section>
 
-      <section class="section" aria-labelledby="wip-heading">
+      <section class="panel" id="panel-rozpracovane" role="tabpanel" hidden>
         <h2 id="wip-heading">Rozpracované</h2>
         <div id="wip-list" class="stack"></div>
         <p id="wip-empty" class="empty" hidden>Zatiaľ nič nie je rozpracované.</p>
       </section>
+
+      <section class="panel" id="panel-pozastavene" role="tabpanel" hidden>
+        <h2>Pozastavené</h2>
+        <div id="paused-list" class="stack"></div>
+        <p id="paused-empty" class="empty" hidden>Zatiaľ nič nie je pozastavené.</p>
+      </section>
     </main>
   </div>
-  <script type="module" src="/assets/projekty.js"></script>
+  <script type="module" src="/assets/projekty.js?v=23"></script>
 </body>
 </html>

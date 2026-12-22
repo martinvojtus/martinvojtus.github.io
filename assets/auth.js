@@ -1,5 +1,5 @@
-import { supabase } from '/assets/config.js';
-import { humanError, setStatus, validEmail } from '/assets/format.js';
+import { supabase } from '/assets/config.js?v=23';
+import { humanError, setStatus, validEmail } from '/assets/format.js?v=23';
 
 let formBound = false;
 

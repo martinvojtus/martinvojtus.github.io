@@ -1,5 +1,5 @@
-import { startPrivateApp } from '/assets/auth.js';
-import { PROJECT_COLUMNS, RESEARCH_COLUMNS, supabase } from '/assets/config.js';
+import { startPrivateApp } from '/assets/auth.js?v=23';
+import { PROJECT_COLUMNS, RESEARCH_COLUMNS, supabase } from '/assets/config.js?v=23';
 import {
   DECISION_LABEL,
   clamp,
@@ -10,15 +10,18 @@ import {
   rejectedExpiresAt,
   setStatus,
   slugify,
-} from '/assets/format.js';
-import { applyChange, watchTables } from '/assets/live.js';
-import { syncProjects } from '/assets/projects-ui.js';
+} from '/assets/format.js?v=23';
+import { applyChange, watchTables } from '/assets/live.js?v=23';
+import { pausePatch, resumePatch, syncProjects } from '/assets/projects-ui.js?v=23';
 
 const appStatus = document.getElementById('app-status');
 const researchList = document.getElementById('research-list');
 const researchEmpty = document.getElementById('research-empty');
 const projectList = document.getElementById('project-list');
 const projectEmpty = document.getElementById('project-empty');
+const pausedList = document.getElementById('paused-list');
+const pausedEmpty = document.getElementById('paused-empty');
+const pausedCount = document.getElementById('paused-count');
 const dot = document.getElementById('live-dot');
 const dialog = document.getElementById('add-dialog');
 
@@ -47,11 +50,12 @@ const REQUEST_WINDOW_MS = 3 * 60 * 1000;
 function panelFromHash() {
   const hash = location.hash.replace('#', '');
   if (hash === 'proces' || hash === 'stav') return 'proces';
+  if (hash === 'pozastavene') return 'pozastavene';
   return 'vyskum';
 }
 
 function showPanel(name) {
-  for (const id of ['vyskum', 'proces']) {
+  for (const id of ['vyskum', 'proces', 'pozastavene']) {
     const section = document.getElementById(`panel-${id}`);
     const tab = document.querySelector(`[data-panel="${id}"]`);
     const on = id === name;
@@ -156,7 +160,21 @@ function researchCard(item) {
 }
 
 function renderProjects() {
-  syncProjects(projectList, projectEmpty, projectItems, 'process');
+  const active = projectItems.filter((project) => project.status === 'planning' || project.status === 'building' || project.status === 'testing');
+  const paused = projectItems.filter((project) => project.status === 'paused');
+  syncProjects(projectList, projectEmpty, active, 'process');
+  syncProjects(pausedList, pausedEmpty, paused, 'paused');
+  if (pausedCount) pausedCount.textContent = String(paused.length);
+}
+
+async function updateProject(id, patch) {
+  const { data, error } = await supabase.from('projects').update(patch).eq('id', id).select(PROJECT_COLUMNS).single();
+  if (error) {
+    setStatus(appStatus, humanError(error), 'error');
+    return;
+  }
+  projectItems = projectItems.map((project) => (project.id === data.id ? data : project));
+  renderProjects();
 }
 
 async function reloadAll() {
@@ -377,8 +395,11 @@ function reset() {
   inflight.clear();
   if (researchList) researchList.replaceChildren();
   if (projectList) projectList.replaceChildren();
+  if (pausedList) pausedList.replaceChildren();
   if (researchEmpty) researchEmpty.hidden = true;
   if (projectEmpty) projectEmpty.hidden = true;
+  if (pausedEmpty) pausedEmpty.hidden = true;
+  if (pausedCount) pausedCount.textContent = '0';
   if (dot) dot.hidden = true;
   setStatus(appStatus, '', '');
 }
@@ -403,6 +424,23 @@ document.getElementById('filters')?.addEventListener('click', (event) => {
   });
   renderResearch();
 });
+
+function onProjectAction(event) {
+  const button = event.target.closest('[data-project-action]');
+  if (!button || button.disabled) return;
+  const card = button.closest('[data-project-id]');
+  if (!card) return;
+  button.disabled = true;
+  const patch = button.dataset.projectAction === 'pause'
+    ? pausePatch()
+    : resumePatch(card.dataset.progress);
+  updateProject(card.dataset.projectId, patch)
+    .catch((error) => setStatus(appStatus, humanError(error), 'error'))
+    .finally(() => { button.disabled = false; });
+}
+
+projectList?.addEventListener('click', onProjectAction);
+pausedList?.addEventListener('click', onProjectAction);
 
 researchList?.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-decision]');
