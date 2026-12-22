@@ -6,6 +6,8 @@ import {
   escapeHtml,
   formatDate,
   humanError,
+  rejectedCountdown,
+  rejectedExpiresAt,
   setStatus,
   slugify,
 } from '/assets/format.js';
@@ -29,10 +31,18 @@ const EMPTY_COPY = {
 
 let researchItems = [];
 let projectItems = [];
+let researchRequests = [];
 let filter = 'all';
 let stop = null;
 let booted = false;
+let invokeBusy = false;
+let generationOpen = false;
+let generationStarted = 0;
+let ideasArrived = false;
+let countdownTimer = null;
+let requestWindowTimer = null;
 const inflight = new Set();
+const REQUEST_WINDOW_MS = 3 * 60 * 1000;
 
 function panelFromHash() {
   const hash = location.hash.replace('#', '');
@@ -53,8 +63,41 @@ function showPanel(name) {
   if (current !== next) history.replaceState(null, '', next);
 }
 
+function visibleResearch() {
+  const now = Date.now();
+  return researchItems.filter((item) => item.decision !== 'rejected' || rejectedExpiresAt(item) > now);
+}
+
+function activeRequest() {
+  const now = Date.now();
+  return researchRequests.find((row) => {
+    if (row.status !== 'pending' && row.status !== 'running') return false;
+    const created = Date.parse(row.created_at);
+    return Number.isFinite(created) && now - created < REQUEST_WINDOW_MS;
+  });
+}
+
+function syncGenerateButton() {
+  const button = document.getElementById('generate-ideas');
+  if (!button) return;
+  const busy = invokeBusy || (!ideasArrived && (generationOpen || Boolean(activeRequest())));
+  button.disabled = busy;
+  button.textContent = busy ? 'AI hľadá nápady…' : 'Generovať nápady';
+}
+
+function scheduleRequestWindow() {
+  clearTimeout(requestWindowTimer);
+  const active = activeRequest();
+  if (!active) return;
+  const wait = Date.parse(active.created_at) + REQUEST_WINDOW_MS - Date.now();
+  requestWindowTimer = setTimeout(() => {
+    generationOpen = false;
+    syncGenerateButton();
+  }, Math.max(0, wait) + 40);
+}
+
 function renderResearch() {
-  const rows = researchItems
+  const rows = visibleResearch()
     .filter((item) => filter === 'all' || item.decision === filter)
     .sort((a, b) => Date.parse(b.created_at || 0) - Date.parse(a.created_at || 0));
   if (researchEmpty) {
@@ -89,6 +132,7 @@ function researchCard(item) {
       <div class="card-top">
         <span class="badge">${escapeHtml(item.category || 'Všeobecné')}</span>
         <time datetime="${escapeHtml(item.created_at || '')}">${escapeHtml(formatDate(item.created_at) || '')}</time>
+        ${decision === 'rejected' ? `<span class="badge">${escapeHtml(rejectedCountdown(item))}</span>` : ''}
       </div>
       <h3>${escapeHtml(item.title || 'Bez názvu')}</h3>
       <p class="desc">${escapeHtml(item.summary || '')}</p>
@@ -208,15 +252,82 @@ async function addIdea(form) {
   setStatus(appStatus, 'Nápad je v zozname.', 'ok');
 }
 
+async function loadRequests() {
+  const since = new Date(Date.now() - REQUEST_WINDOW_MS).toISOString();
+  const { data, error } = await supabase
+    .from('research_requests')
+    .select('id,created_at,status,focus,items_added,finished_at')
+    .gte('created_at', since)
+    .order('created_at', { ascending: false });
+  if (error) return;
+  researchRequests = data || [];
+  const latest = researchRequests[0];
+  if (latest && (latest.status === 'pending' || latest.status === 'running')) {
+    generationOpen = true;
+    generationStarted = Date.parse(latest.created_at) || Date.now();
+    ideasArrived = false;
+  }
+  syncGenerateButton();
+  scheduleRequestWindow();
+}
+
+function finishGeneration(ok) {
+  generationOpen = false;
+  invokeBusy = false;
+  ideasArrived = ok;
+  syncGenerateButton();
+  scheduleRequestWindow();
+  if (ok) setStatus(appStatus, 'Pridané nové nápady', 'ok');
+  else setStatus(appStatus, 'Generovanie nápadov zlyhalo.', 'error');
+}
+
+async function generateIdeas() {
+  const button = document.getElementById('generate-ideas');
+  if (!button || button.disabled) return;
+  generationOpen = true;
+  generationStarted = Date.now();
+  ideasArrived = false;
+  invokeBusy = true;
+  syncGenerateButton();
+  const { error } = await supabase.functions.invoke('trigger-research', { body: {} });
+  invokeBusy = false;
+  if (error) {
+    generationOpen = false;
+    syncGenerateButton();
+    setStatus(appStatus, 'Generovanie nápadov zlyhalo.', 'error');
+    return;
+  }
+  await loadRequests();
+  syncGenerateButton();
+}
+
 function onRemote(table, payload) {
+  if (table === 'research_requests') {
+    const next = applyChange(researchRequests, payload);
+    if (next == null) {
+      loadRequests().catch(() => {});
+      return;
+    }
+    researchRequests = next;
+    const row = payload.new;
+    if (row?.status === 'done') finishGeneration(true);
+    else if (row?.status === 'error') finishGeneration(false);
+    else {
+      syncGenerateButton();
+      scheduleRequestWindow();
+    }
+    return;
+  }
   if (table === 'research_items') {
     const next = applyChange(researchItems, payload);
     if (next == null) {
       reloadAll().catch((error) => setStatus(appStatus, humanError(error), 'error'));
       return;
     }
+    const type = payload.eventType || payload.event;
     researchItems = next;
     renderResearch();
+    if (generationOpen && type === 'INSERT') finishGeneration(true);
     return;
   }
   if (table === 'projects') {
@@ -235,8 +346,11 @@ async function boot() {
   booted = true;
   try {
     await reloadAll();
+    await loadRequests();
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => renderResearch(), 60000);
     stop?.();
-    stop = watchTables(supabase, ['projects', 'research_items'], onRemote, (state) => {
+    stop = watchTables(supabase, ['projects', 'research_items', 'research_requests'], onRemote, (state) => {
       if (dot) dot.hidden = state !== 'SUBSCRIBED';
     });
   } catch (error) {
@@ -251,6 +365,15 @@ function reset() {
   booted = false;
   researchItems = [];
   projectItems = [];
+  researchRequests = [];
+  invokeBusy = false;
+  generationOpen = false;
+  ideasArrived = false;
+  clearInterval(countdownTimer);
+  clearTimeout(requestWindowTimer);
+  countdownTimer = null;
+  requestWindowTimer = null;
+  syncGenerateButton();
   inflight.clear();
   if (researchList) researchList.replaceChildren();
   if (projectList) projectList.replaceChildren();
@@ -285,6 +408,15 @@ researchList?.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-decision]');
   if (!button || button.disabled) return;
   decide(button.dataset.id, button.dataset.decision).catch((error) => setStatus(appStatus, humanError(error), 'error'));
+});
+
+document.getElementById('generate-ideas')?.addEventListener('click', () => {
+  generateIdeas().catch(() => {
+    generationOpen = false;
+    invokeBusy = false;
+    syncGenerateButton();
+    setStatus(appStatus, 'Generovanie nápadov zlyhalo.', 'error');
+  });
 });
 
 document.getElementById('add-open')?.addEventListener('click', () => {
