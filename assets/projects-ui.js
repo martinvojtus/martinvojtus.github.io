@@ -1,4 +1,4 @@
-import { STATUS_LABEL, clamp, formatDate, safeUrl } from '/assets/format.js?v=23';
+import { STATUS_LABEL, clamp, formatDate, safeUrl } from '/assets/format.js?v=24';
 
 const STATUSES = new Set(['planning', 'building', 'testing', 'live', 'paused']);
 

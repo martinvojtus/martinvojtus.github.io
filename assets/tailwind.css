@@ -297,6 +297,7 @@
   input[type="email"],
   input[type="password"],
   input[type="number"],
+  input[type="date"],
   textarea {
     @apply w-full min-h-12 rounded-xl border border-zinc-800 bg-zinc-950/80 px-3.5 text-base text-zinc-100 transition placeholder:text-zinc-600 focus:border-zinc-400 focus:ring-1 focus:ring-zinc-400 focus:outline-none;
   }
@@ -488,10 +489,94 @@
   #time-form > .btn-primary {
     @apply w-full;
   }
+
+  .tool-grid {
+    @apply mt-6 grid gap-3;
+  }
+
+  .fact-grid {
+    @apply mt-4 grid gap-3;
+  }
+
+  .fact {
+    @apply rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3;
+  }
+
+  .fact dt {
+    @apply font-mono text-[0.7rem] tracking-wide text-zinc-500 uppercase;
+  }
+
+  .fact dd {
+    @apply mt-1 text-base text-zinc-100;
+  }
+
+  .risk-row,
+  .schedule-row,
+  .task-row,
+  .meeting-row {
+    @apply flex items-center justify-between gap-3;
+  }
+
+  .schedule-row,
+  .meeting-row,
+  .task-row {
+    @apply rounded-xl border border-zinc-800/80 bg-zinc-950/50 px-3.5 py-3;
+  }
+
+  .schedule-list,
+  .meeting-list,
+  .task-list,
+  .point-list {
+    @apply mt-3 grid gap-2;
+  }
+
+  .point-list {
+    @apply list-disc pl-5 text-sm text-zinc-300;
+  }
+
+  .risk-row {
+    @apply mt-3 flex-wrap;
+  }
+
+  .risk-row .pill {
+    @apply min-w-11 px-3;
+  }
+
+  .shift-pill {
+    @apply inline-flex min-h-8 items-center rounded-full border border-zinc-700 px-2.5 font-mono text-[0.72rem] tracking-wide text-zinc-200 uppercase;
+  }
+
+  .shift-pill.is-off {
+    @apply border-zinc-800 text-zinc-500;
+  }
+
+  .task-row label {
+    @apply flex min-h-11 flex-1 items-start gap-3 text-sm text-zinc-200;
+  }
+
+  .task-row input[type="checkbox"] {
+    @apply mt-1 size-4 accent-zinc-100;
+  }
+
+  .task-done {
+    @apply text-zinc-500 line-through;
+  }
+
+  .transcript {
+    @apply min-h-40;
+  }
+
+  .timer {
+    @apply font-mono text-sm tabular-nums text-zinc-400;
+  }
 }
 
 @layer utilities {
   @media (min-width: 640px) {
+    .fact-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
     .hub-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }

@@ -1,8 +1,8 @@
-import { startPrivateApp } from '/assets/auth.js?v=23';
-import { PROJECT_COLUMNS, supabase } from '/assets/config.js?v=23';
-import { humanError, setStatus } from '/assets/format.js?v=23';
-import { applyChange, watchTables } from '/assets/live.js?v=23';
-import { pausePatch, resumePatch, syncProjects } from '/assets/projects-ui.js?v=23';
+import { startPrivateApp } from '/assets/auth.js?v=24';
+import { PROJECT_COLUMNS, supabase } from '/assets/config.js?v=24';
+import { humanError, setStatus } from '/assets/format.js?v=24';
+import { applyChange, watchTables } from '/assets/live.js?v=24';
+import { pausePatch, resumePatch, syncProjects } from '/assets/projects-ui.js?v=24';
 
 const doneList = document.getElementById('done-list');
 const doneEmpty = document.getElementById('done-empty');
@@ -64,14 +64,24 @@ async function load() {
   setStatus(status, '', '');
 }
 
+async function invokeBuild(projectId) {
+  const { error } = await supabase.functions.invoke('trigger-build', { body: { project_id: projectId } });
+  if (error) {
+    setStatus(status, 'Stavba sa nespustila. Skús to znova.', 'error');
+    return;
+  }
+  setStatus(status, 'Projekt je znova spustený. Stavba beží.', 'ok');
+}
+
 async function updateProject(id, patch) {
   const { data, error } = await supabase.from('projects').update(patch).eq('id', id).select(PROJECT_COLUMNS).single();
   if (error) {
     setStatus(status, humanError(error), 'error');
-    return;
+    return false;
   }
   projects = projects.map((project) => (project.id === data.id ? data : project));
   render();
+  return true;
 }
 
 function onProjectAction(event) {
@@ -80,8 +90,12 @@ function onProjectAction(event) {
   const card = button.closest('[data-project-id]');
   if (!card) return;
   button.disabled = true;
-  const patch = button.dataset.projectAction === 'pause' ? pausePatch() : resumePatch(card.dataset.progress);
+  const resuming = button.dataset.projectAction !== 'pause';
+  const patch = resuming ? resumePatch(card.dataset.progress) : pausePatch();
   updateProject(card.dataset.projectId, patch)
+    .then(async (ok) => {
+      if (ok && resuming) await invokeBuild(card.dataset.projectId);
+    })
     .catch((error) => setStatus(status, humanError(error), 'error'))
     .finally(() => { button.disabled = false; });
 }
