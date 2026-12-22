@@ -137,7 +137,6 @@ export function startPrivateApp({ title, onSignedIn, onSignedOut }) {
     const email = session.user?.email;
     if (signedIn) signedIn.textContent = email ? `Prihlásený ako ${email}` : 'Prihlásený';
     onSignedIn?.(session);
-    document.getElementById('app-title')?.focus();
   };
 
   let active = undefined;

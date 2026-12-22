@@ -3,7 +3,6 @@ import { PROJECT_COLUMNS, supabase } from '/assets/config.js';
 import { humanError, setStatus, skCount } from '/assets/format.js';
 import { watchTables } from '/assets/live.js';
 import { syncProjects } from '/assets/projects-ui.js';
-import { bindTimeMachine, closeTimeMachine } from '/assets/time-machine.js';
 
 const liveValue = document.getElementById('stat-live');
 const wipValue = document.getElementById('stat-wip');
@@ -27,7 +26,6 @@ function resetHome() {
   if (dot) dot.hidden = true;
   if (doneList) doneList.replaceChildren();
   if (doneEmpty) doneEmpty.hidden = true;
-  closeTimeMachine();
   stop?.();
   stop = null;
 }
@@ -63,8 +61,6 @@ function boot() {
     if (dot) dot.hidden = status !== 'SUBSCRIBED';
   });
 }
-
-bindTimeMachine();
 
 startPrivateApp({
   title: 'Domov',
